@@ -18,7 +18,8 @@ from core.text import NB, THAI, clean
 
 from .layout import render_letters
 from .letter import (DATA, DEFAULT_SIGNERS, SIGN_OFF_TH, SIGNERS, SIGNERS_FILE, Letter, fix_text, subject_of,  # noqa: F401
-                     use_attachment, lang_label, load_courses, load_signers, output_stem, save_courses, th_signer)
+                     use_attachment, lang_label, load_courses, load_signers, output_stem, save_courses, th_signer,
+                     SIGN_OFF_EN, en_signer)
 
 TRANSLATIONS = JsonFile(DATA / "translations.json", legacy=BASE / "translations.json", sort_keys=True)
 TRANSLATIONS_FILE = TRANSLATIONS.path   # คำแปลที่ผู้ใช้กรอก {ข้อความไทย: English} ใช้ซ้ำครั้งต่อไป (เฉพาะเครื่อง)
@@ -394,9 +395,10 @@ def en_fields(d: dict) -> list:
             for k, th, v in fields if th]
 
 
-def build_letters_en(d: dict, kinds: list, en: dict, today=None) -> tuple:
+def build_letters_en(d: dict, kinds: list, en: dict, today=None, signer="") -> tuple:
+    """signer: id ผู้ลงนามที่เลือก ("" = ค่าเริ่มต้น)"""
     today = today or dt.date.today()
-    notes = []
+    signers, notes = en_signer(signer)
     program = en["program"] + (" (International Program)" if is_international(d) and "International" not in en["program"] else "")
     faculty = en["faculty"]
     rows = [("COURSE", clean(f"{d['course_code']} {d['course_en'] or d['course_th']}"))]
@@ -407,7 +409,7 @@ def build_letters_en(d: dict, kinds: list, en: dict, today=None) -> tuple:
             notes.append(f"PLACE เติมชื่อส่วนงานให้เป็น “{place}” — โปรดตรวจสอบ")
         rows += [("TOPIC", s["topic"]), ("DATE", en_date(s["date"])), ("TIME", en_time(s["time"])), ("PLACE", place)]
     header = {"ref": "Ref.No.78.02 /", "date": f"{MONTHS_EN[today.month - 1]}{NB * 5}, {today.year}"}
-    signature = ["Sincerely yours"] + load_signers()["en"]
+    signature = [SIGN_OFF_EN] + signers
     who = en["person"]
     letters = []
     if "invite" in kinds:
@@ -502,7 +504,7 @@ def convert(path: Path, outdir=None, pdf=False, want_approve=False, en=None, log
         if "contact" in values:
             learned[core_th(split_title(d["contact"])[1])] = core_en(values["contact"])
         save_translations(learned)
-        letters, notes = build_letters_en(d, kinds, values)
+        letters, notes = build_letters_en(d, kinds, values, signer=signer)
     else:
         letters, notes = build_letters_th(d, kinds, inform_supervisor=want_approve, signer=signer)
     if d["approver"] and not want_approve:

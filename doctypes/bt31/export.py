@@ -267,7 +267,7 @@ def convert(files: list, outdir=None, pdf=False, keep_doc=False, log=print, info
             attachment=False, attach_files=(), signer="") -> list:
     """attachment=True: สอนมากกว่า 1 รายการ -> แถวหัวข้อ/วันที่/เวลา/สถานที่ เป็น "รายละเอียดตามเอกสารแนบ"
     attach_files: PDF ตารางสอนที่ต่อท้ายหนังสือทุกฉบับ
-    signer: id ผู้ลงนามหนังสือภาษาไทย ("" = ค่าเริ่มต้น) — ใช้แทนผู้ลงนามในไฟล์ (หนังสือภาษาอังกฤษคงตามไฟล์)"""
+    signer: id ผู้ลงนาม ("" = ค่าเริ่มต้น) — ใช้แทนผู้ลงนามในไฟล์ ทั้งหนังสือไทยและอังกฤษ"""
     """แปลงไฟล์ทั้งหมด คืนรายการผลลัพธ์
     [{'src': Path, 'kind': str, 'docx': Path|None, 'pdf': Path|None, 'doc': Path|None, 'notes': [...], 'error': str}]"""
     courses = load_courses()
@@ -297,8 +297,7 @@ def convert(files: list, outdir=None, pdf=False, keep_doc=False, log=print, info
     entries = []
     for f, L in letters:
         notes = normalize(L, courses, inform_supervisor)
-        if L.lang == "th":
-            notes += use_signer(L, signer)
+        notes += use_signer(L, signer)
         if getattr(L, "word_saved", False):
             notes.insert(0, WORD_SAVED_NOTE)
             if "fixletters_docx" in str(f):          # แปลงมาจาก .docx (wordfile.as_export)

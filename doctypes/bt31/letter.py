@@ -16,23 +16,30 @@ COURSES = JsonFile(DATA / "courses.json", legacy=BASE / "courses.json", sort_key
 COURSES_FILE = COURSES.path
 SIGNERS = JsonFile(DATA / "signers.json", legacy=BASE / "signers.json")
 SIGNERS_FILE = SIGNERS.path
-# ผู้ลงนาม: หนังสือภาษาไทยเลือกได้ในโปรแกรม (th_choices — เก็บคนเดิมไว้เป็นตัวเลือก, ค่าเริ่มต้น th_default)
-#   หนังสือภาษาอังกฤษใช้คนเดียว (en) · เจ้าของเปลี่ยนผู้ลงนามไทยเป็นคนใหม่ 23 ธ.ค. 2569
+# ผู้ลงนาม: เลือกได้ในโปรแกรม ช่องเดียวใช้ทั้งหนังสือไทยและอังกฤษ (th_choices: lines = ไทย, en = อังกฤษ
+#   — เก็บคนเดิมไว้เป็นตัวเลือก, ค่าเริ่มต้น th_default) · เจ้าของเปลี่ยนผู้ลงนามเป็นคนใหม่ 23 ธ.ค. 2569
+# LEGACY_EN: ผู้ลงนามอังกฤษคนเดียวก่อนเลือกได้ (คีย์ "en" บนสุดของไฟล์รุ่นเก่า) = บรรทัดอังกฤษของ th-1
+LEGACY_EN = ["(Associate Professor Dr. Warin Krityakiarana)",
+             "Deputy Dean for Planning and Quality Assurance",
+             "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"]
 DEFAULT_SIGNERS = {
     "th_default": "th-2",
     "th_choices": [
         {"id": "th-2", "lines": ["(ผู้ช่วยศาสตราจารย์ ดร.สินีวัลยา วิชิต)",  # allow-name
                                  "รองคณบดีฝ่ายวิเทศสัมพันธ์ พัฒนาเครือข่าย และกิจการนักศึกษา",
                                  "ปฏิบัติหน้าที่แทนรองคณบดีฝ่ายแผนและพัฒนาคุณภาพ",
-                                 "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล"]},
+                                 "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล"],
+         "en": ["(Assistant Professor Dr. Sineewanlaya Wichit)",  # allow-name
+                "Deputy Dean for International Relations, Networking Development and Student Affairs",
+                "Acting as Deputy Dean for Planning and Quality Assurance",
+                "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"]},
         {"id": "th-1", "lines": ["(รองศาสตราจารย์ ดร. กภ.วรินทร์ กฤตยาเกียรณ)",
                                  "รองคณบดีฝ่ายแผนและพัฒนาคุณภาพ",
-                                 "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย"]},
+                                 "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย"],
+         "en": list(LEGACY_EN)},
     ],
-    "en": ["(Associate Professor Dr. Warin Krityakiarana)",
-           "Deputy Dean for Planning and Quality Assurance",
-           "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"],
 }
+SIGN_OFF_EN = "Sincerely yours"
 SIGN_OFF_TH = "ขอแสดงความนับถือ"
 
 COURSE_CODE = re.compile(r"^(?:วิชา\s*)?([A-Z]{2,6}\s?\d{3,4})\s*:?$")
@@ -160,26 +167,58 @@ def load_signers() -> dict:
     return {**DEFAULT_SIGNERS, **data}
 
 
+def text_lines(v) -> list:
+    """รายการบรรทัดข้อความจากไฟล์ (ไม่ใช่ list ของข้อความ หรือว่างทั้งหมด = [])"""
+    return [str(x) for x in v] if isinstance(v, list) and any(clean(str(x)) for x in v) else []
+
+
 def th_signers() -> list:
-    """ผู้ลงนามหนังสือภาษาไทยให้เลือก [{'id', 'lines'}] — ค่าเริ่มต้น (th_default) อยู่ลำดับแรกเสมอ
-    เครื่องที่ติดตั้งรุ่นก่อนอาจยังมีคีย์ "th" เดิม (ตัวอัปเดตรวมไฟล์ data ระดับคีย์บนสุด): ถ้าไม่ซ้ำกับใครในรายการ
-    แปลว่าเครื่องนั้นแก้ผู้ลงนามเอง -> ต่อท้ายเป็นตัวเลือก, ถ้าซ้ำ -> ข้าม"""
+    """ผู้ลงนามให้เลือก [{'id', 'lines' (ไทย), 'en' (อังกฤษ, [] = ไม่มี)}] — ค่าเริ่มต้น (th_default) อยู่ลำดับแรกเสมอ
+    เครื่องที่ติดตั้งรุ่นก่อน (ตัวอัปเดตรวมไฟล์ data ระดับคีย์บนสุด):
+      - คีย์ "th" เดิม: ถ้าไม่ซ้ำกับใครในรายการ แปลว่าเครื่องนั้นแก้ผู้ลงนามเอง -> ต่อท้ายเป็นตัวเลือก (ไม่มีชื่ออังกฤษ)
+      - th_choices ที่ไม่มี "en": เติมจาก DEFAULT_SIGNERS ตาม id
+      - คีย์ "en" บนสุดที่แก้เอง (ต่างจาก LEGACY_EN): ใช้เป็นบรรทัดอังกฤษของ th-1"""
     data = load_signers()
-    choices = [{"id": str(c["id"]), "lines": [str(x) for x in c["lines"]]} for c in data.get("th_choices") or []
-               if isinstance(c, dict) and c.get("id") and c.get("lines")]
-    choices = choices or [dict(c) for c in DEFAULT_SIGNERS["th_choices"]]
-    old = data.get("th")
-    if isinstance(old, list) and any(clean(str(x)) for x in old) and \
-            not any([clean(str(x)) for x in old] == [clean(x) for x in c["lines"]] for c in choices):
-        choices.append({"id": "th-local", "lines": [str(x) for x in old]})
+    defaults = {c["id"]: c for c in DEFAULT_SIGNERS["th_choices"]}
+    choices = [{"id": str(c["id"]), "lines": text_lines(c["lines"]),
+                "en": text_lines(c.get("en")) or list(defaults.get(str(c["id"]), {}).get("en", []))}
+               for c in data.get("th_choices") or [] if isinstance(c, dict) and c.get("id") and text_lines(c.get("lines"))]
+    choices = choices or [{**c, "en": list(c["en"])} for c in DEFAULT_SIGNERS["th_choices"]]
+    old_en = text_lines(data.get("en"))
+    if old_en and [clean(x) for x in old_en] != [clean(x) for x in LEGACY_EN]:
+        for c in choices:
+            if c["id"] == "th-1":
+                c["en"] = old_en
+    old = text_lines(data.get("th"))
+    if old and not any([clean(x) for x in old] == [clean(x) for x in c["lines"]] for c in choices):
+        choices.append({"id": "th-local", "lines": old, "en": []})
     default = data.get("th_default")
     return sorted(choices, key=lambda c: c["id"] != default)
 
 
-def th_signer(signer_id: str = "") -> list:
-    """บรรทัดผู้ลงนามที่เลือก — "" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้น"""
+def signer_choice(signer_id: str = "") -> tuple:
+    """(ผู้ลงนามที่เลือก, ค่าเริ่มต้น) — "" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้น"""
     choices = th_signers()
-    return next((c["lines"] for c in choices if c["id"] == signer_id), choices[0]["lines"])
+    return next((c for c in choices if c["id"] == signer_id), choices[0]), choices[0]
+
+
+def th_signer(signer_id: str = "") -> list:
+    """บรรทัดผู้ลงนามภาษาไทยที่เลือก"""
+    return signer_choice(signer_id)[0]["lines"]
+
+
+def no_en_note(c: dict, then: str) -> str:
+    return f"ผู้ลงนามที่เลือก “{signer_name(c['lines'])}” ไม่มีชื่อภาษาอังกฤษใน signers.json — {then}"
+
+
+def en_signer(signer_id: str = "") -> tuple:
+    """(บรรทัดผู้ลงนามภาษาอังกฤษ, หมายเหตุ) สำหรับหนังสือที่สร้างจาก PDF บฑ.31
+    คนที่เลือกไม่มีชื่ออังกฤษ = ใช้ค่าเริ่มต้น และแจ้งในหมายเหตุ"""
+    c, default = signer_choice(signer_id)
+    if c["en"]:
+        return list(c["en"]), []
+    lines = default["en"] or list(LEGACY_EN)
+    return list(lines), [no_en_note(c, f"หนังสือภาษาอังกฤษใช้ “{signer_name(lines)}” (ค่าเริ่มต้น)")]
 
 
 def signer_name(lines: list) -> str:
@@ -188,12 +227,18 @@ def signer_name(lines: list) -> str:
 
 
 def use_signer(L: Letter, signer_id: str = "") -> list:
-    """หนังสือภาษาไทย: ผู้ลงนามตามที่เลือกในโปรแกรม แทนที่ระบุในไฟล์ — คืนหมายเหตุถ้าไฟล์ระบุคนอื่น
-    (เทียบเฉพาะชื่อ ไม่สนช่องว่าง)"""
-    lines = th_signer(signer_id)
+    """ไฟล์ Export: ผู้ลงนามตามที่เลือกในโปรแกรม แทนที่ระบุในไฟล์ — คืนหมายเหตุถ้าไฟล์ระบุคนอื่น
+    (เทียบเฉพาะชื่อ ไม่สนช่องว่าง/ตัวพิมพ์) · ภาษาอังกฤษคงคำลงท้ายตามไฟล์ และถ้าคนที่เลือกไม่มีชื่ออังกฤษ คงผู้ลงนามตามไฟล์"""
+    c, _ = signer_choice(signer_id)
+    if L.lang == "en":
+        if not c["en"]:
+            return [no_en_note(c, "หนังสือภาษาอังกฤษคงผู้ลงนามตามไฟล์")]
+        lines, sign_off = c["en"], (L.signature[0] if L.signature else SIGN_OFF_EN)
+    else:
+        lines, sign_off = c["lines"], SIGN_OFF_TH
     was, now = signer_name(L.signature), signer_name(lines)
-    L.signature = [SIGN_OFF_TH] + list(lines)
-    if was and re.sub(r"\s", "", was) != re.sub(r"\s", "", now):
+    L.signature = [sign_off] + list(lines)
+    if was and re.sub(r"\s", "", was).casefold() != re.sub(r"\s", "", now).casefold():
         return [f"ไฟล์ระบุผู้ลงนาม “{was}” — หนังสือใช้ “{now}” ตามที่เลือกในโปรแกรม"]
     return []
 

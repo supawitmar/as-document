@@ -20,7 +20,8 @@ from .letter import load_courses, save_courses, learn_course, short_label, signe
 EXPORT_EXTS = [".doc", ".htm", ".html", *wordfile.EXTS]
 APPROVE_TOGGLE = "want_approve"
 ATTACHMENT = "see_attachment"     # สอนมากกว่า 1 รายการ -> รายละเอียดตามเอกสารแนบ
-SIGNER = "signer_th"              # ผู้ลงนามหนังสือภาษาไทย ("" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้นใน signers.json)
+SIGNER = "signer_th"              # ผู้ลงนามหนังสือไทยและอังกฤษ ("" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้นใน signers.json)
+                                  # ชื่อคีย์คงเดิม เพื่อให้ค่าที่เครื่องจำไว้ไม่หาย
 
 
 class Bt31(DocType):
@@ -84,7 +85,7 @@ class Bt31(DocType):
     def manifest(self) -> dict:
         """รายชื่อผู้ลงนามอ่านจาก signers.json ทุกครั้ง (แก้ไฟล์แล้วเห็นทันที) — ไม่แตะ self.ui ที่ใช้ร่วมกัน"""
         m = super().manifest()
-        m["selects"] = [{"option": SIGNER, "label": "ผู้ลงนาม (หนังสือภาษาไทย)",
+        m["selects"] = [{"option": SIGNER, "label": "ผู้ลงนาม (หนังสือไทยและอังกฤษ)",
                          "choices": [{"value": c["id"], "label": signer_name(c["lines"]) or c["lines"][0],
                                       "desc": " ".join(c["lines"][1:])} for c in th_signers()]}]
         return m

@@ -17,7 +17,15 @@ from doctypes.bt31.letter import Letter  # noqa: E402
 
 NEW = ["(ผู้ช่วยศาสตราจารย์ ดร.สมหญิง ตัวอย่าง)", "รองคณบดีฝ่ายสมมติ", "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย มหาวิทยาลัยสมมติ"]
 OLD = ["(รองศาสตราจารย์ ดร. สมชาย ใจดี)", "รองคณบดีฝ่ายตัวอย่าง", "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย"]
-SIGNERS = {"th_default": "b", "th_choices": [{"id": "a", "lines": OLD}, {"id": "b", "lines": NEW}], "en": ["(Dr. Sample Person)"]}
+NEW_EN = ["(Assistant Professor Dr. Somying Sample)", "Deputy Dean for Sample Affairs and Very Long Sample Title Networking"]  # allow-name
+OLD_EN = ["(Associate Professor Dr. Somchai Jaidee)", "Deputy Dean for Example"]  # allow-name
+SIGNERS = {"th_default": "b", "th_choices": [{"id": "a", "lines": OLD, "en": OLD_EN}, {"id": "b", "lines": NEW, "en": NEW_EN}]}
+EN_FORM = {"course_en": "SAMPLE COURSE", "course_th": "", "course_code": "TEST501", "sessions": [], "email": "",
+           "faculty": "คณะสมมติ", "contact": "", "phone": "", "title": "อาจารย์", "name": "สมปอง ทดสอบ",  # allow-name
+           "program": "หลักสูตรสมมติ", "options": {}, "students": "5 คน", "approver": "คณบดีคณะสมมติ",
+           "workplace": "คณะสมมติ", "lang": "en"}
+EN_VALUES = {"person": "Dr. Sompong Thodsob", "workplace": "Faculty of Sample", "program": "Sample Program",  # allow-name
+             "faculty": "Faculty of Sample", "contact": "", "approver": "Dean of Sample"}
 
 HEAD = ('<html><body><div align="center"><img src="logo.jpg"></div>'
         '<div align="right">บัณฑิตวิทยาลัย งานบริการการศึกษา<br>ถนนสมมติ</div><br><br>'
@@ -83,7 +91,7 @@ class SignerData(unittest.TestCase):
         mine = ["(อาจารย์ ดร. สมใจ แก้ไขเอง)", "ตำแหน่งที่เครื่องนี้แก้"]  # allow-name
         self.write({**SIGNERS, "th": mine})                         # เครื่องนั้นแก้เอง -> ต่อเป็นตัวเลือก
         choices = letter.th_signers()
-        self.assertEqual(choices[-1], {"id": "th-local", "lines": mine})
+        self.assertEqual(choices[-1], {"id": "th-local", "lines": mine, "en": []})
         self.assertEqual(choices[0]["id"], "b")
 
     def test_use_signer_notes_only_when_name_differs(self):
@@ -117,6 +125,60 @@ class SignerData(unittest.TestCase):
         for sid, lines in (("", NEW), ("a", OLD)):
             letters, _ = eform.build_letters_th(d, ["invite", "approve"], signer=sid)
             self.assertEqual([L.signature for _, L in letters], [["ขอแสดงความนับถือ"] + lines] * 2)
+
+
+    def test_choices_without_en_filled_from_defaults_by_id(self):
+        # เครื่องที่อัปเดต: th_choices รุ่น 1.6 ไม่มี "en" -> เติมจาก DEFAULT_SIGNERS ตาม id, id อื่นไม่มีชื่ออังกฤษ
+        th1, th2 = (next(c for c in letter.DEFAULT_SIGNERS["th_choices"] if c["id"] == i) for i in ("th-1", "th-2"))
+        self.write({"th_default": "th-2", "th_choices": [{"id": "th-2", "lines": NEW}, {"id": "th-1", "lines": OLD},
+                                                        {"id": "x", "lines": ["(อาจารย์ สมมติ)"]}]})
+        en = {c["id"]: c["en"] for c in letter.th_signers()}
+        self.assertEqual(en, {"th-2": th2["en"], "th-1": th1["en"], "x": []})
+        self.assertEqual(th1["en"], letter.LEGACY_EN)
+
+    def test_edited_top_level_en_becomes_th1_english(self):
+        base = {"th_default": "th-2", "th_choices": [{"id": "th-2", "lines": NEW}, {"id": "th-1", "lines": OLD}]}
+        self.write({**base, "en": [x + "  " for x in letter.LEGACY_EN]})             # เท่าค่าเดิม (ต่างแค่ช่องว่าง)
+        self.assertEqual(letter.signer_choice("th-1")[0]["en"], letter.LEGACY_EN)
+        self.write({**base, "en": OLD_EN})                                            # เครื่องนั้นแก้เอง
+        self.assertEqual(letter.signer_choice("th-1")[0]["en"], OLD_EN)
+        self.assertNotEqual(letter.signer_choice("th-2")[0]["en"], OLD_EN)
+
+    def test_export_english_uses_selected_signer_keeps_sign_off(self):
+        L = Letter(lang="en", signature=["Sincerely yours\xa0\xa0", "(Associate Professor Dr.  Somchai Jaidee)\xa0", "x"])  # allow-name
+        self.assertEqual(letter.use_signer(L, "a"), [])                             # ชื่อเดียวกัน ต่างแค่ช่องว่าง
+        self.assertEqual(L.signature, ["Sincerely yours\xa0\xa0"] + OLD_EN)
+        notes = letter.use_signer(L, "")
+        self.assertEqual(len(notes), 1)
+        self.assertIn("Somchai Jaidee", notes[0])
+        self.assertIn("Somying Sample", notes[0])
+        self.assertEqual(L.signature, ["Sincerely yours\xa0\xa0"] + NEW_EN)
+
+    def test_selected_without_english(self):
+        mine = ["(อาจารย์ ดร. สมใจ แก้ไขเอง)", "ตำแหน่งที่เครื่องนี้แก้"]  # allow-name
+        self.write({**SIGNERS, "th": mine})
+        file_sig = ["Sincerely yours", "(Dr. File Signer)", "Dean"]
+        L = Letter(lang="en", signature=list(file_sig))
+        notes = letter.use_signer(L, "th-local")                                     # Export: คงตามไฟล์
+        self.assertEqual(L.signature, file_sig)
+        self.assertEqual(len(notes), 1)
+        self.assertIn("คงผู้ลงนามตามไฟล์", notes[0])
+        lines, notes = letter.en_signer("th-local")                                  # PDF บฑ.31: ค่าเริ่มต้น
+        self.assertEqual(lines, NEW_EN)
+        self.assertIn("ค่าเริ่มต้น", notes[0])
+        L = Letter(lang="th", signature=["ขอแสดงความนับถือ"] + OLD)
+        letter.use_signer(L, "th-local")                                             # ไทยใช้คนที่เลือก
+        self.assertEqual(L.signature, ["ขอแสดงความนับถือ"] + mine)
+
+    def test_eform_english_letters_use_selected_signer(self):
+        for sid, lines in (("", NEW_EN), ("a", OLD_EN)):
+            letters, notes = eform.build_letters_en(EN_FORM, ["invite", "approve"], EN_VALUES, signer=sid)
+            self.assertEqual([L.signature for _, L in letters], [["Sincerely yours"] + lines] * 2)
+            self.assertFalse(any("ผู้ลงนาม" in n for n in notes))
+
+    def test_manifest_label_covers_both_languages(self):
+        self.assertEqual(SIGNER, "signer_th")
+        self.assertEqual(DOCTYPE.manifest()["selects"][0]["label"], "ผู้ลงนาม (หนังสือไทยและอังกฤษ)")
 
 
 class SignOffParsing(unittest.TestCase):
@@ -162,6 +224,8 @@ class ShippedData(unittest.TestCase):
             self.assertEqual(data[key], letter.DEFAULT_SIGNERS[key])
         self.assertEqual(data["th_choices"][0]["id"], data["th_default"])     # คนใหม่ลำดับแรก คนเดิมลำดับสอง
         self.assertEqual(len(data["th_choices"]), 2)
+        self.assertEqual(data["th_choices"][1]["en"], letter.LEGACY_EN)                  # คนเดิม: ข้อความอังกฤษเดิม
+        self.assertTrue(all(c["en"][0].startswith("(") for c in data["th_choices"]))
 
 
 if __name__ == "__main__":
