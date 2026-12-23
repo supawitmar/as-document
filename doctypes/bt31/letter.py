@@ -262,6 +262,48 @@ def use_signer(L: Letter, signer_id: str = "") -> list:
     return []
 
 
+# ---------- ข้อความภาษาไทยที่หลุดมาในหนังสือภาษาอังกฤษ (เตือนเท่านั้น ไม่แก้ข้อความ) ----------
+FIX_EXPORT = "แก้ในระบบแล้ว export ใหม่ หรือแก้ในไฟล์ Word"
+FIX_EFORM = "แก้ในระบบแล้วพิมพ์ PDF บฑ.31 ใหม่ หรือแก้ในไฟล์ Word"
+HEADER_FIELDS = {"ref": "เลขที่ (Ref.No.)", "date": "วันที่", "subject": "เรื่อง (Subject)", "to": "ชื่อผู้รับ (Dear)"}
+THAI_RUN = re.compile(r"[฀-๿](?:[฀-๿\s\d.,:;()/\-]*[฀-๿])?")   # ช่วงข้อความไทย (รวมเลข/ช่องว่างระหว่างคำไทย)
+SNIPPET_MAX = 40
+
+
+def thai_snippet(s: str) -> str:
+    """ข้อความไทยในช่อง (ตัดส่วนภาษาอังกฤษรอบ ๆ ออก) ยาวเกิน SNIPPET_MAX ตัวอักษรตัดเป็น …"""
+    text = " … ".join(m.group().strip() for m in THAI_RUN.finditer(clean(s)))
+    return text if len(text) <= SNIPPET_MAX else text[:SNIPPET_MAX].rstrip() + "…"
+
+
+def thai_fields(L: Letter) -> list:
+    """[(ช่อง, ข้อความไทยที่พบ)] จากข้อความที่จะพิมพ์จริงทุกส่วน — ช่องซ้ำแสดงครั้งเดียว (ข้อความแรกที่พบ)"""
+    parts = [("ชื่อสถาบัน", x) for x in L.address]
+    parts += [(HEADER_FIELDS.get(k, k), v) for k, v in L.header.items()]
+    parts += [("เนื้อความ", x) for x in L.body]
+    parts += [(clean(label) or "ตาราง", f"{label} {value}") for label, value in L.rows]
+    parts += [("ย่อหน้าท้าย", x) for x in L.closing]
+    parts += [("ผู้ลงนาม", x) for x in L.signature]
+    parts += [("ข้อมูลติดต่อ", x) for x in L.contact]
+    found = {}
+    for name, text in parts:
+        if name not in found and THAI.search(str(text)):
+            found[name] = thai_snippet(str(text))
+    return list(found.items())
+
+
+def thai_left_note(L: Letter, fix: str = FIX_EXPORT) -> list:
+    """หนังสือภาษาอังกฤษที่ยังมีข้อความภาษาไทย -> [หมายเหตุเดียว บอกช่องและข้อความ] · ไม่ใช่ภาษาอังกฤษ/ไม่มีไทย = []
+    เรียกหลังปรับข้อความครบแล้ว (normalize, use_signer, use_attachment) เพื่อตรวจเฉพาะที่พิมพ์จริง"""
+    if L.lang != "en":
+        return []
+    found = thai_fields(L)
+    if not found:
+        return []
+    return ["หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย: " + ", ".join(f"{name} “{text}”" for name, text in found)
+            + f" — {fix}"]
+
+
 def lang_label(lang: str) -> str:
     return {"th": "หนังสือภาษาไทย · บฑ.31", "en": "หนังสือภาษาอังกฤษ · GR.31"}.get(lang, "ไม่ทราบภาษา")
 

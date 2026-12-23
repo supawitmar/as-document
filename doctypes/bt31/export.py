@@ -14,7 +14,8 @@ from core.text import NB, THAI, clean, is_word_saved, paragraphs, read_source, t
 
 from .layout import render_letters
 from .letter import (EN_LABELS, NO_TITLE_TH, SUPERVISOR_INFORMED, Letter, course_of, fix_degree, fix_en, subject_of, use_attachment,
-                     fix_text, kind_name, lang_label, learn_course, load_courses, output_stem, save_courses, use_signer)
+                     fix_text, kind_name, lang_label, learn_course, load_courses, output_stem, save_courses, thai_left_note,
+                     use_signer)
 
 SIGN_OFF = r"ขอแสดงความนับถือ|Sincerely|Yours|Best regards|Kind regards"
 LANG_SIGNALS = {
@@ -304,6 +305,7 @@ def convert(files: list, outdir=None, pdf=False, keep_doc=False, log=print, info
                 notes[0] = "อ่านจากไฟล์ Export ที่บันทึกเป็น .docx — จัดรูปแบบให้ตามมาตรฐาน โปรดตรวจในตัวอย่างก่อนใช้"
         if attachment:
             use_attachment(L)
+        notes += thai_left_note(L)              # หลังปรับครบแล้ว: ตรวจเฉพาะข้อความที่พิมพ์จริง
         if clean(re.sub(r"^(?:เรียน|Dear)", "", L.header.get("to", ""))) in ("", "-"):
             notes.append("ไฟล์ต้นฉบับไม่มีชื่อผู้รับ (บรรทัด เรียน/Dear ว่าง) — กรอกในระบบแล้ว export ใหม่ หรือแก้ในไฟล์ Word")
         od = Path(outdir) if outdir else f.parent

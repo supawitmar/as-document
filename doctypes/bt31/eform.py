@@ -19,7 +19,7 @@ from core.text import NB, THAI, clean
 from .layout import render_letters
 from .letter import (DATA, DEFAULT_SIGNERS, SIGN_OFF_TH, SIGNERS, SIGNERS_FILE, Letter, fix_text, subject_of,  # noqa: F401
                      use_attachment, lang_label, load_courses, load_signers, output_stem, save_courses, th_signer,
-                     SIGN_OFF_EN, en_signer, sign_center, signer_choice)
+                     SIGN_OFF_EN, en_signer, sign_center, signer_choice, FIX_EFORM, kind_name, thai_left_note)
 
 TRANSLATIONS = JsonFile(DATA / "translations.json", legacy=BASE / "translations.json", sort_keys=True)
 TRANSLATIONS_FILE = TRANSLATIONS.path   # คำแปลที่ผู้ใช้กรอก {ข้อความไทย: English} ใช้ซ้ำครั้งต่อไป (เฉพาะเครื่อง)
@@ -440,6 +440,16 @@ def build_letters_en(d: dict, kinds: list, en: dict, today=None, signer="") -> t
     return letters, notes
 
 
+def thai_notes(letters: list) -> list:
+    """หมายเหตุข้อความไทยในหนังสือภาษาอังกฤษ — หนังสือเชิญ/ขออนุมัติใช้ตารางเดียวกัน ข้อความเหมือนกันแสดงครั้งเดียว
+    ต่างกันระบุชื่อหนังสือนำหน้า"""
+    found = [(L, thai_left_note(L, FIX_EFORM)) for _, L in letters]
+    found = [(L, n[0]) for L, n in found if n]
+    if len({n for _, n in found}) <= 1:
+        return [n for _, n in found[:1]]
+    return [f"{kind_name(L)}: {n}" for L, n in found]
+
+
 # ---------- ใช้จากโปรแกรม ----------
 def inspect(path: Path) -> dict:
     try:
@@ -520,6 +530,7 @@ def convert(path: Path, outdir=None, pdf=False, want_approve=False, en=None, log
         for _, L in letters:
             use_attachment(L)
         notes = [n for n in notes if not n.startswith(("สถานที่สอน", "PLACE"))]     # แถวสถานที่เป็น "ตามเอกสารแนบ" แล้ว
+    notes += thai_notes(letters)
     od = Path(outdir) if outdir else path.parent
     entries = [dict(src=path, letter=L, outdir=od, stem=output_stem(L), notes=[], attach=list(attach_files))
                for _, L in letters]
