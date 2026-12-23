@@ -19,7 +19,7 @@ from core.text import NB, THAI, clean
 from .layout import render_letters
 from .letter import (DATA, DEFAULT_SIGNERS, SIGN_OFF_TH, SIGNERS, SIGNERS_FILE, Letter, fix_text, subject_of,  # noqa: F401
                      use_attachment, lang_label, load_courses, load_signers, output_stem, save_courses, th_signer,
-                     SIGN_OFF_EN, en_signer)
+                     SIGN_OFF_EN, en_signer, sign_center, signer_choice)
 
 TRANSLATIONS = JsonFile(DATA / "translations.json", legacy=BASE / "translations.json", sort_keys=True)
 TRANSLATIONS_FILE = TRANSLATIONS.path   # คำแปลที่ผู้ใช้กรอก {ข้อความไทย: English} ใช้ซ้ำครั้งต่อไป (เฉพาะเครื่อง)
@@ -267,7 +267,8 @@ def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True, s
                  ("เวลา", fix_text(s["time"])), ("สถานที่", place)]
     header_common = {"ref": "ที่ อว 78.02 /",
                      "date": f"วันที่{NB * 4} {MONTHS_TH[today.month - 1]} {today.year + 543}"}
-    signers = th_signer(signer)
+    chosen, _ = signer_choice(signer)
+    signers, center = chosen["lines"], sign_center(chosen, "th")
     contact = []
     if d["contact"]:
         contact.append(f"ติดต่ออาจารย์ผู้รับผิดชอบวิชา {d['contact']}")
@@ -277,7 +278,7 @@ def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True, s
     letters = []
     if "invite" in kinds:
         L = Letter(kind="invite", lang="th", address=list(ADDRESS_TH), rows=list(rows),
-                      signature=[SIGN_OFF_TH] + signers, contact=list(contact))
+                      signature=[SIGN_OFF_TH] + signers, contact=list(contact), sign_center=center)
         L.header = {**header_common, "subject": subject_of(L), "to": f"เรียน {who}"}
         L.body = [clean(f"บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล และคณะกรรมการบริหารหลักสูตร {d['program']} "
                            f"{track_text_th(d)} {d['faculty']} "
@@ -293,7 +294,7 @@ def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True, s
             notes.append("แบบฟอร์มไม่ได้ระบุผู้บังคับบัญชาที่ต้องขออนุมัติ — ไม่ได้สร้างหนังสือขออนุมัติ")
         else:
             L = Letter(kind="approve", lang="th", address=list(ADDRESS_TH), rows=list(rows),
-                          signature=[SIGN_OFF_TH] + signers, contact=list(contact))
+                          signature=[SIGN_OFF_TH] + signers, contact=list(contact), sign_center=center)
             L.header = {**header_common, "subject": subject_of(L), "to": f"เรียน {d['approver']}"}
             L.body = [clean(f"บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล และคณะกรรมการบริหารหลักสูตร {d['program']} "
                                f"{d['faculty']} มีความประสงค์ขอเรียนเชิญ {who} จาก{d['workplace']} "
@@ -398,7 +399,7 @@ def en_fields(d: dict) -> list:
 def build_letters_en(d: dict, kinds: list, en: dict, today=None, signer="") -> tuple:
     """signer: id ผู้ลงนามที่เลือก ("" = ค่าเริ่มต้น)"""
     today = today or dt.date.today()
-    signers, notes = en_signer(signer)
+    signers, notes, center = en_signer(signer)
     program = en["program"] + (" (International Program)" if is_international(d) and "International" not in en["program"] else "")
     faculty = en["faculty"]
     rows = [("COURSE", clean(f"{d['course_code']} {d['course_en'] or d['course_th']}"))]
@@ -413,7 +414,8 @@ def build_letters_en(d: dict, kinds: list, en: dict, today=None, signer="") -> t
     who = en["person"]
     letters = []
     if "invite" in kinds:
-        L = Letter(kind="invite", lang="en", address=["Mahidol University"], rows=list(rows), signature=signature)
+        L = Letter(kind="invite", lang="en", address=["Mahidol University"], rows=list(rows), signature=signature,
+                   sign_center=center)
         L.header = {**header, "subject": subject_of(L), "to": f"Dear {who}"}
         L.body = [f"The Faculty of Graduate Studies, Mahidol University would like to invite you to give lecture "
                   f"for our graduate students in {program} at the {faculty}."]
@@ -427,7 +429,8 @@ def build_letters_en(d: dict, kinds: list, en: dict, today=None, signer="") -> t
         if not d["approver"]:
             notes.append("แบบฟอร์มระบุว่าไม่ต้องขออนุมัติผู้บังคับบัญชา — ไม่ได้สร้างหนังสือขออนุมัติ")
         else:
-            L = Letter(kind="approve", lang="en", address=["Mahidol University"], rows=list(rows), signature=signature)
+            L = Letter(kind="approve", lang="en", address=["Mahidol University"], rows=list(rows), signature=signature,
+                       sign_center=center)
             L.header = {**header, "subject": subject_of(L), "to": f"Dear {en['approver']}"}
             L.body = [f"According to our invitation to {who}, {en['workplace']}, to give a lecture for our graduate "
                       f"students in {program} at the {faculty}. We would like to request your approval to allow "

@@ -22,6 +22,7 @@ TAB = "tab-stops:2.0cm"
 INDENT = ("<span style='mso-spacerun:yes'> </span>"
           "<span style='mso-tab-count:1'>               </span>")
 SIGN_CENTER = 0.75     # แกนกลางของบล็อกลายมือชื่อ (สัดส่วนจากขอบซ้ายของพื้นที่พิมพ์) ตามไฟล์ตัวอย่าง
+#   ผู้ลงนามแต่ละคนกำหนดแกนของตัวเองได้ (signers.json "layout" -> Letter.sign_center) ไม่ระบุ = ค่านี้
 # บรรทัด เรียน/Dear ที่ยาวเกิน 1 บรรทัด: บรรทัดต่อไปเยื้องเข้า
 #   อังกฤษ 27.7pt = 8 เว้นวรรค (≈ 1 ซม.) ตามไฟล์ตัวอย่าง (ปรับ) 19 ต.ค. 2569 (วัดจาก PDF ที่ Word สร้าง)
 #   ไทย 24.6pt = ความกว้าง "เรียน " (TH Sarabun New 16pt) ให้ตรงกับข้อความหลังคำว่า เรียน — เจ้าของเลือก 3 พ.ย. 2569
@@ -107,7 +108,7 @@ def build_html_en(L: Letter, logo_src: str) -> str:
     if L.signature:
         # ฟอนต์ TH SarabunPSK และบรรทัดว่าง 3 บรรทัดสำหรับลงนาม ตามไฟล์ตัวอย่าง (EN)
         first, *others = [clean(x) for x in L.signature]
-        out.append(signature_block([first, "", "", ""] + others, "TH SarabunPSK", thai=False, center=SIGN_CENTER))
+        out.append(signature_block([first, "", "", ""] + others, "TH SarabunPSK", thai=False, center=L.sign_center or SIGN_CENTER))
     if L.contact:
         out.append(para_en(lines_html([""] + L.contact)))
     for mb in prof["tail"]:
@@ -154,7 +155,7 @@ def build_html(L: Letter, logo_src: str, fit: int = 0) -> str:
     if L.signature:
         first, *others = [clean(x) for x in L.signature]
         out.append(signature_block([first, "", "", ""] + others, "TH Sarabun New", thai=True,
-                                   center=SIGN_CENTER, extra_style=LH + TAB))
+                                   center=L.sign_center or SIGN_CENTER, extra_style=LH + TAB))
     contact = contact_lines(L)
     if contact:
         out.append(para(lines_html([""] + contact)))

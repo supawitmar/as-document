@@ -91,7 +91,7 @@ class SignerData(unittest.TestCase):
         mine = ["(อาจารย์ ดร. สมใจ แก้ไขเอง)", "ตำแหน่งที่เครื่องนี้แก้"]  # allow-name
         self.write({**SIGNERS, "th": mine})                         # เครื่องนั้นแก้เอง -> ต่อเป็นตัวเลือก
         choices = letter.th_signers()
-        self.assertEqual(choices[-1], {"id": "th-local", "lines": mine, "en": []})
+        self.assertEqual(choices[-1], {"id": "th-local", "lines": mine, "en": [], "layout": {}})
         self.assertEqual(choices[0]["id"], "b")
 
     def test_use_signer_notes_only_when_name_differs(self):
@@ -163,7 +163,7 @@ class SignerData(unittest.TestCase):
         self.assertEqual(L.signature, file_sig)
         self.assertEqual(len(notes), 1)
         self.assertIn("คงผู้ลงนามตามไฟล์", notes[0])
-        lines, notes = letter.en_signer("th-local")                                  # PDF บฑ.31: ค่าเริ่มต้น
+        lines, notes, _ = letter.en_signer("th-local")                                  # PDF บฑ.31: ค่าเริ่มต้น
         self.assertEqual(lines, NEW_EN)
         self.assertIn("ค่าเริ่มต้น", notes[0])
         L = Letter(lang="th", signature=["ขอแสดงความนับถือ"] + OLD)
@@ -175,6 +175,35 @@ class SignerData(unittest.TestCase):
             letters, notes = eform.build_letters_en(EN_FORM, ["invite", "approve"], EN_VALUES, signer=sid)
             self.assertEqual([L.signature for _, L in letters], [["Sincerely yours"] + lines] * 2)
             self.assertFalse(any("ผู้ลงนาม" in n for n in notes))
+
+    def test_each_signer_has_own_layout(self):
+        lay = {"a": {"th": {"center": 0.8}, "en": {"center": 0.6}}, "b": {"th": {"center": "x"}, "en": {"center": 1.5}}}
+        self.write({**SIGNERS, "th_choices": [{**c, "layout": lay[c["id"]]} for c in SIGNERS["th_choices"]]})
+        a, b = letter.signer_choice("a")[0], letter.signer_choice("b")[0]
+        self.assertEqual((letter.sign_center(a, "th"), letter.sign_center(a, "en")), (0.8, 0.6))
+        self.assertEqual((letter.sign_center(b, "th"), letter.sign_center(b, "en")), (None, None))   # ค่าไม่ถูกต้อง
+        L = Letter(lang="th", signature=["ขอแสดงความนับถือ"] + OLD)
+        letter.use_signer(L, "a")
+        self.assertEqual(L.sign_center, 0.8)
+        L = Letter(lang="en", signature=["Sincerely yours"] + OLD_EN)
+        letter.use_signer(L, "a")
+        self.assertEqual(L.sign_center, 0.6)
+        letters, _ = eform.build_letters_th(EN_FORM, ["invite", "approve"], signer="a")
+        self.assertEqual({L.sign_center for _, L in letters}, {0.8})
+        letters, _ = eform.build_letters_en(EN_FORM, ["invite"], EN_VALUES, signer="a")
+        self.assertEqual(letters[0][1].sign_center, 0.6)
+
+    def test_layout_filled_from_defaults_by_id(self):
+        self.write({"th_default": "th-2", "th_choices": [{"id": "th-2", "lines": NEW}, {"id": "th-1", "lines": OLD}]})
+        c2, c1 = letter.signer_choice("th-2")[0], letter.signer_choice("th-1")[0]
+        self.assertEqual((letter.sign_center(c2, "th"), letter.sign_center(c2, "en")), (0.65, 0.75))
+        self.assertEqual((letter.sign_center(c1, "th"), letter.sign_center(c1, "en")), (0.75, 0.75))
+
+    def test_keep_file_signer_keeps_default_axis(self):
+        self.write({**SIGNERS, "th": ["(อาจารย์ ดร. สมใจ แก้ไขเอง)", "ตำแหน่ง"]})  # allow-name
+        L = Letter(lang="en", signature=["Sincerely yours", "(Dr. File Signer)"])
+        letter.use_signer(L, "th-local")
+        self.assertIsNone(L.sign_center)
 
     def test_manifest_label_covers_both_languages(self):
         self.assertEqual(SIGNER, "signer_th")
@@ -214,6 +243,32 @@ class SignOffParsing(unittest.TestCase):
         self.assertEqual(L.closing, ["Thank you for your kind consideration in this matter."])
         self.assertEqual([x.strip() for x in L.signature], ["Sincerely yours", "(Dr. Sample Signer)",
                                                             "Deputy Dean for Sample Affairs"])
+
+
+WORD_SHIFT = 1.7
+
+
+class SignatureAxis(unittest.TestCase):
+    """แกนลายเซ็นในหน้ากระดาษ (pt จากขอบซ้ายกระดาษ) ของผู้ลงนามที่ส่งมากับโปรแกรม"""
+    def axis(self, lines, lang):
+        from core.wordhtml import TEXT_WIDTH
+        from doctypes.bt31 import layout
+        c = next(c for c in letter.DEFAULT_SIGNERS["th_choices"] if c["lines"] == lines or c["en"] == lines)
+        L = Letter(kind="invite", lang=lang, signature=["Sincerely yours" if lang == "en" else "ขอแสดงความนับถือ"] + lines,
+                   sign_center=letter.sign_center(c, lang), header={"to": "x"})
+        html = layout.build_html(L, "logo.jpg")
+        sig = next(p for p in html.split("<p ") if "Sincerely yours" in p or "ขอแสดงความนับถือ" in p)
+        indent = float(sig.split("margin-left:")[1].split("pt")[0])
+        # กึ่งกลางของย่อหน้าที่เยื้องซ้าย indent + ระยะที่ Word วางข้อความขวากว่ากึ่งกลาง (วัดจาก PDF: 1.7pt)
+        return 72 + (indent + TEXT_WIDTH) / 2 + WORD_SHIFT
+
+    def test_shipped_axes(self):
+        th2, th1 = letter.DEFAULT_SIGNERS["th_choices"]
+        # ค่าที่หัวหน้าทีมวัดจาก PDF ที่ Word แปลง 23 ธ.ค. 2569
+        self.assertAlmostEqual(self.axis(th2["lines"], "th"), 367, delta=1)   # ตามไฟล์ต้นฉบับ (27)/(28)
+        self.assertAlmostEqual(self.axis(th1["lines"], "th"), 412, delta=1)
+        self.assertAlmostEqual(self.axis(th1["en"], "en"), 354, delta=1)      # บรรทัดยาว: signature_block เลื่อนแกนซ้ายเอง
+        self.assertAlmostEqual(self.axis(th2["en"], "en"), 314, delta=1)
 
 
 class ShippedData(unittest.TestCase):

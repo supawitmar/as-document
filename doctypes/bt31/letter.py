@@ -18,6 +18,9 @@ SIGNERS = JsonFile(DATA / "signers.json", legacy=BASE / "signers.json")
 SIGNERS_FILE = SIGNERS.path
 # ผู้ลงนาม: เลือกได้ในโปรแกรม ช่องเดียวใช้ทั้งหนังสือไทยและอังกฤษ (th_choices: lines = ไทย, en = อังกฤษ
 #   — เก็บคนเดิมไว้เป็นตัวเลือก, ค่าเริ่มต้น th_default) · เจ้าของเปลี่ยนผู้ลงนามเป็นคนใหม่ 23 ธ.ค. 2569
+#   layout: การจัดวางลายเซ็นของแต่ละคน {"th"|"en": {"center": แกนกลาง (สัดส่วนจากขอบซ้ายของพื้นที่พิมพ์)}}
+#     ไม่ระบุ/ไม่ใช่ตัวเลข 0.3–0.9 = SIGN_CENTER ของ layout.py · th-2 ไทย 0.65 = แกน 367pt จากขอบกระดาษใน PDF
+#     ตามไฟล์ต้นฉบับ (27)/(28) (หัวหน้าทีมวัด 23 ธ.ค. 2569; Word วางข้อความขวากว่ากึ่งกลางย่อหน้า ~1.7pt) ส่วนอื่น 0.75 ตามเดิม
 # LEGACY_EN: ผู้ลงนามอังกฤษคนเดียวก่อนเลือกได้ (คีย์ "en" บนสุดของไฟล์รุ่นเก่า) = บรรทัดอังกฤษของ th-1
 LEGACY_EN = ["(Associate Professor Dr. Warin Krityakiarana)",
              "Deputy Dean for Planning and Quality Assurance",
@@ -32,11 +35,13 @@ DEFAULT_SIGNERS = {
          "en": ["(Assistant Professor Dr. Sineewanlaya Wichit)",  # allow-name
                 "Deputy Dean for International Relations, Networking Development and Student Affairs",
                 "Acting as Deputy Dean for Planning and Quality Assurance",
-                "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"]},
+                "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"],
+         "layout": {"th": {"center": 0.65}, "en": {"center": 0.75}}},
         {"id": "th-1", "lines": ["(รองศาสตราจารย์ ดร. กภ.วรินทร์ กฤตยาเกียรณ)",
                                  "รองคณบดีฝ่ายแผนและพัฒนาคุณภาพ",
                                  "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย"],
-         "en": list(LEGACY_EN)},
+         "en": list(LEGACY_EN),
+         "layout": {"th": {"center": 0.75}, "en": {"center": 0.75}}},
     ],
 }
 SIGN_OFF_EN = "Sincerely yours"
@@ -77,6 +82,7 @@ class Letter:
     closing: list = field(default_factory=list)  # ย่อหน้าหลังตาราง
     signature: list = field(default_factory=list)
     contact: list = field(default_factory=list)
+    sign_center: float = None                    # แกนลายเซ็นของผู้ลงนาม (None = SIGN_CENTER ของ layout.py)
 
 
 # ---------- ปรับข้อความ ----------
@@ -173,15 +179,17 @@ def text_lines(v) -> list:
 
 
 def th_signers() -> list:
-    """ผู้ลงนามให้เลือก [{'id', 'lines' (ไทย), 'en' (อังกฤษ, [] = ไม่มี)}] — ค่าเริ่มต้น (th_default) อยู่ลำดับแรกเสมอ
+    """ผู้ลงนามให้เลือก [{'id', 'lines' (ไทย), 'en' (อังกฤษ, [] = ไม่มี), 'layout'}] — ค่าเริ่มต้น (th_default) อยู่ลำดับแรกเสมอ
     เครื่องที่ติดตั้งรุ่นก่อน (ตัวอัปเดตรวมไฟล์ data ระดับคีย์บนสุด):
       - คีย์ "th" เดิม: ถ้าไม่ซ้ำกับใครในรายการ แปลว่าเครื่องนั้นแก้ผู้ลงนามเอง -> ต่อท้ายเป็นตัวเลือก (ไม่มีชื่ออังกฤษ)
-      - th_choices ที่ไม่มี "en": เติมจาก DEFAULT_SIGNERS ตาม id
+      - th_choices ที่ไม่มี "en" / "layout": เติมจาก DEFAULT_SIGNERS ตาม id
       - คีย์ "en" บนสุดที่แก้เอง (ต่างจาก LEGACY_EN): ใช้เป็นบรรทัดอังกฤษของ th-1"""
     data = load_signers()
     defaults = {c["id"]: c for c in DEFAULT_SIGNERS["th_choices"]}
     choices = [{"id": str(c["id"]), "lines": text_lines(c["lines"]),
-                "en": text_lines(c.get("en")) or list(defaults.get(str(c["id"]), {}).get("en", []))}
+                "en": text_lines(c.get("en")) or list(defaults.get(str(c["id"]), {}).get("en", [])),
+                "layout": c["layout"] if isinstance(c.get("layout"), dict)
+                else defaults.get(str(c["id"]), {}).get("layout", {})}
                for c in data.get("th_choices") or [] if isinstance(c, dict) and c.get("id") and text_lines(c.get("lines"))]
     choices = choices or [{**c, "en": list(c["en"])} for c in DEFAULT_SIGNERS["th_choices"]]
     old_en = text_lines(data.get("en"))
@@ -191,7 +199,7 @@ def th_signers() -> list:
                 c["en"] = old_en
     old = text_lines(data.get("th"))
     if old and not any([clean(x) for x in old] == [clean(x) for x in c["lines"]] for c in choices):
-        choices.append({"id": "th-local", "lines": old, "en": []})
+        choices.append({"id": "th-local", "lines": old, "en": [], "layout": {}})
     default = data.get("th_default")
     return sorted(choices, key=lambda c: c["id"] != default)
 
@@ -200,6 +208,13 @@ def signer_choice(signer_id: str = "") -> tuple:
     """(ผู้ลงนามที่เลือก, ค่าเริ่มต้น) — "" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้น"""
     choices = th_signers()
     return next((c for c in choices if c["id"] == signer_id), choices[0]), choices[0]
+
+
+def sign_center(c: dict, lang: str):
+    """แกนลายเซ็นของผู้ลงนามสำหรับภาษานั้น — ไม่ระบุหรือค่าไม่ถูกต้อง = None (ใช้ SIGN_CENTER)"""
+    v = ((c.get("layout") or {}).get(lang) or {}).get("center") if isinstance(c.get("layout"), dict) else None
+    ok = isinstance(v, (int, float)) and not isinstance(v, bool) and 0.3 <= v <= 0.9
+    return float(v) if ok else None
 
 
 def th_signer(signer_id: str = "") -> list:
@@ -212,13 +227,16 @@ def no_en_note(c: dict, then: str) -> str:
 
 
 def en_signer(signer_id: str = "") -> tuple:
-    """(บรรทัดผู้ลงนามภาษาอังกฤษ, หมายเหตุ) สำหรับหนังสือที่สร้างจาก PDF บฑ.31
+    """(บรรทัดผู้ลงนามภาษาอังกฤษ, หมายเหตุ, แกนลายเซ็น) สำหรับหนังสือที่สร้างจาก PDF บฑ.31
     คนที่เลือกไม่มีชื่ออังกฤษ = ใช้ค่าเริ่มต้น และแจ้งในหมายเหตุ"""
     c, default = signer_choice(signer_id)
     if c["en"]:
-        return list(c["en"]), []
-    lines = default["en"] or list(LEGACY_EN)
-    return list(lines), [no_en_note(c, f"หนังสือภาษาอังกฤษใช้ “{signer_name(lines)}” (ค่าเริ่มต้น)")]
+        return list(c["en"]), [], sign_center(c, "en")
+    if default["en"]:
+        lines, center = default["en"], sign_center(default, "en")
+    else:
+        lines, center = LEGACY_EN, None
+    return list(lines), [no_en_note(c, f"หนังสือภาษาอังกฤษใช้ “{signer_name(lines)}” (ค่าเริ่มต้น)")], center
 
 
 def signer_name(lines: list) -> str:
@@ -238,6 +256,7 @@ def use_signer(L: Letter, signer_id: str = "") -> list:
         lines, sign_off = c["lines"], SIGN_OFF_TH
     was, now = signer_name(L.signature), signer_name(lines)
     L.signature = [sign_off] + list(lines)
+    L.sign_center = sign_center(c, L.lang)
     if was and re.sub(r"\s", "", was).casefold() != re.sub(r"\s", "", now).casefold():
         return [f"ไฟล์ระบุผู้ลงนาม “{was}” — หนังสือใช้ “{now}” ตามที่เลือกในโปรแกรม"]
     return []

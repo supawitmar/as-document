@@ -14,7 +14,15 @@
         "Deputy Dean for International Relations, Networking Development and Student Affairs",
         "Acting as Deputy Dean for Planning and Quality Assurance",
         "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"
-      ]
+      ],
+      "layout": {
+        "th": {
+          "center": 0.65
+        },
+        "en": {
+          "center": 0.75
+        }
+      }
     },
     {
       "id": "th-1",
@@ -27,7 +35,15 @@
         "(Associate Professor Dr. Warin Krityakiarana)",
         "Deputy Dean for Planning and Quality Assurance",
         "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"
-      ]
+      ],
+      "layout": {
+        "th": {
+          "center": 0.75
+        },
+        "en": {
+          "center": 0.75
+        }
+      }
     }
   ]
 }
