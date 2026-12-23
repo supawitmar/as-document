@@ -1,6 +1,7 @@
 # Convert Word-HTML letters to .docx (and optional .pdf) with Microsoft Word.
 # -Jobs: JSON file  [{ "in": "...htm", "docx": "...docx" (optional), "pdf": "...pdf" (optional),
-#                      "tighten": true (optional: pull a lone last-line word back up, see Tighten) }]
+#                      "tighten": true (optional: pull a lone last-line word back up, see Tighten),
+#                      "units": [{ "t": text, "soft": bool }] (optional: text that must not be split, see NoBreak) }]
 # Prints one line per job:  OK<TAB>in   or   ERR<TAB>in<TAB>message   (plus WARN<TAB>in<TAB>message if Tighten failed)
 param([Parameter(Mandatory = $true)][string]$Jobs)
 
@@ -96,6 +97,96 @@ function Tighten($doc) {
     }
 }
 
+# The unit with its line-break opportunities removed: spaces -> no-break space, and Word's "No-Width Non Break"
+# (U+200D) between Thai characters - not before a vowel/tone mark or after a leading vowel, which never break.
+function LockText($t) {
+    $sb = New-Object System.Text.StringBuilder
+    for ($i = 0; $i -lt $t.Length; $i++) {
+        $c = [int]$t[$i]
+        if ($i -gt 0) {
+            $a = [int]$t[$i - 1]
+            $thai = ($c -ge 0x0E01 -and $c -le 0x0E4E) -or ($a -ge 0x0E01 -and $a -le 0x0E4E)
+            $mark = ($c -ge 0x0E30 -and $c -le 0x0E3A) -or ($c -ge 0x0E45 -and $c -le 0x0E4E)
+            $lead = $a -ge 0x0E40 -and $a -le 0x0E44
+            if ($thai -and -not $mark -and -not $lead -and $c -ne 32 -and $a -ne 32) { [void]$sb.Append([char]0x200D) }
+        }
+        if ($c -eq 32) { [void]$sb.Append([char]0xA0) } else { [void]$sb.Append($t[$i]) }
+    }
+    return $sb.ToString()
+}
+
+# Line breaks inside a unit (a word, a name, "5 people" - chosen by core/wordbreak.py): ask Word where each line
+# really starts and lock only the unit that is split, so the whole unit moves to the next line. The rest of the text
+# is not touched. "soft" units are locked only if the line above still looks right: the gap left there is at most
+# $SoftGap of the line and, in a justified paragraph (only spaces stretch), at most $SoftSpace pt per space.
+$SoftGap = 0.28
+$SoftSpace = 6
+function NoBreak($doc, $units) {
+    # a line that ends with a manual line break is the last line of its text: do not stretch it (wdExpandShiftReturn)
+    try { [void][System.__ComObject].InvokeMember('Compatibility', [Reflection.BindingFlags]::SetProperty, $null, $doc, @(14, $false)) } catch {}
+    $doc.Repaginate()
+    $sel = $null
+    try { $sel = $doc.ActiveWindow.Selection } catch {}
+    $tables = @(foreach ($t in @($doc.Tables)) { , @($t.Range.Start, $t.Range.End) })
+    foreach ($p in @($doc.Paragraphs)) {
+        for ($round = 0; $round -lt 15; $round++) {
+            $r = $p.Range
+            $r0 = $r.Start; $text = $r.Text
+            if (-not $text) { break }
+            $min = $MinLen
+            foreach ($t in $tables) { if ($r0 -ge $t[0] -and $r0 -lt $t[1]) { $min = 12 } }      # narrow table cells
+            if ($text.Length -lt $min) { break }
+            $fix = $null
+            $segStart = 0
+            while ($segStart -lt $text.Length -and -not $fix) {
+                $i = $text.IndexOf([char]11, $segStart)
+                if ($i -lt 0) { $i = $text.Length - 1 }
+                $a = $segStart; $z = $a + $text.Substring($a, $i - $a).TrimEnd().Length - 1
+                $segStart = $i + 1
+                if ($z - $a + 1 -lt $min) { continue }
+                if ($doc.Range($r0 + $i, $r0 + $i + 1).Text -ne [string]$text[$i]) { break }      # positions do not match text
+                $starts = @()                                                                     # line starts, top down
+                $ls = LineStart $doc $sel ($r0 + $a) ($r0 + $z)
+                while ($ls -gt $r0 + $a) {
+                    $starts = @($ls) + $starts
+                    $up = LineStart $doc $sel ($r0 + $a) ($ls - 1)
+                    if ($up -ge $ls) { break }
+                    $ls = $up
+                }
+                $prev = $r0 + $a
+                foreach ($b in $starts) {
+                    $bo = $b - $r0
+                    foreach ($u in $units) {
+                        $n = $u.t.Length
+                        $from = [math]::Max($a, $bo - $n + 1)
+                        $len = [math]::Min($text.Length, $bo + $n - 1) - $from
+                        if ($len -lt $n) { continue }
+                        $at = $text.IndexOf($u.t, $from, $len, [StringComparison]::Ordinal)
+                        if ($at -lt 0 -or $at -ge $bo) { continue }
+                        $x0 = [double](Info ($doc.Range($prev, $prev + 1)) 5)                     # line above: left edge,
+                        $x1 = [double](Info ($doc.Range($b - 1, $b)) 5)                           # right edge,
+                        $xu = [double](Info ($doc.Range($r0 + $at, $r0 + $at + 1)) 5)             # start of the unit
+                        $gap = ($x1 - $xu) / [math]::Max(1, $x1 - $x0)
+                        if ($r0 + $at -le $prev) { continue }                                     # unit fills the whole line
+                        if ($u.soft) {
+                            if ($gap -gt $SoftGap) { continue }
+                            $spaces = $text.Substring($prev - $r0, $r0 + $at - $prev).TrimEnd().Split(' ').Length - 1
+                            if ($p.Alignment -eq 3 -and ($x1 - $xu) -gt $SoftSpace * $spaces) { continue }
+                        }
+                        $fix = @(($r0 + $at), $n, $u.t)
+                        break
+                    }
+                    if ($fix) { break }
+                    $prev = $b
+                }
+            }
+            if (-not $fix) { break }
+            $rng = $doc.Range($fix[0], $fix[0] + $fix[1])
+            $rng.Text = LockText $fix[2]
+        }
+    }
+}
+
 $word = New-Object -ComObject Word.Application
 $word.Visible = $false
 $word.DisplayAlerts = 0
@@ -112,6 +203,9 @@ try {
                 }
             }
             try { $doc.ActiveWindow.View.Type = 3 } catch {}   # Print Layout
+            if ($job.units) {                                    # before Tighten: it works on the final line breaks
+                try { NoBreak $doc $job.units } catch { Write-Output ("WARN`t" + $job.in + "`tnobreak: " + ($_.Exception.Message -replace '\s+', ' ')) }
+            }
             if ($job.tighten) {
                 try { Tighten $doc } catch { Write-Output ("WARN`t" + $job.in + "`ttighten: " + ($_.Exception.Message -replace '\s+', ' ')) }
             }

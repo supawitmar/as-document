@@ -22,7 +22,7 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from core import ASSETS, BASE, registry, update
+from core import ASSETS, BASE, registry, update, wordbreak
 from core.doctype import Job
 from core.render import save_file
 
@@ -35,6 +35,7 @@ PREVIEWS = Path(tempfile.gettempdir()) / "fixletters_preview"
 TOKEN = secrets.token_urlsafe(16)
 APP_WINDOW_TITLE = "ระบบปรับเอกสาร"   # ต้องตรงกับ <title> ใน web/index.html
 DEFAULT_SETTINGS = {"format": "docx", "dest": "same", "outdir": "", "doctype": "", "options": {},
+                    "nobreak_words": [],   # คำที่ห้ามตัดบรรทัด ที่ผู้ใช้เพิ่มเอง (core/wordbreak.py อ่านจาก settings.json)
                     "form_memory": {}}     # form_memory: ค่าช่องฟอร์มที่ติ๊ก remember {ประเภท: {key: ค่า}}
 FORMATS = ("docx", "pdf", "both")     # รูปแบบไฟล์ที่ส่งออก: Word / PDF / Word + PDF
 
@@ -94,6 +95,8 @@ def update_settings(patch: dict) -> dict:
         if k == "options":        # รวมทีละประเภทเอกสาร
             for dt_id, o in (v or {}).items():
                 s["options"][dt_id] = {**s["options"].get(dt_id, {}), **o}
+        elif k == wordbreak.SETTINGS_KEY:
+            s[k] = wordbreak.clean_words(v)
         elif k in DEFAULT_SETTINGS:
             s[k] = v
     save_settings(s)
@@ -201,7 +204,7 @@ def ask(kind: str, initial: str, picker: dict = None):
 def preview_sig(doctype: str, iid: str, options: dict, extra: dict, companions: list) -> str:
     """ลายเซ็นของสิ่งที่ใช้สร้างเอกสาร — ถ้าเปลี่ยน (ตัวเลือก/ข้อมูลที่กรอก/ไฟล์แนบ/ไฟล์ต้นฉบับ) ต้องสร้างใหม่"""
     comp = sorted(source_key(items[c]["path"]) for c in companions if c in items and c != iid and items[c]["path"].exists())
-    return json.dumps([doctype, source_key(items[iid]["path"]), options, extra or {}, comp], sort_keys=True, ensure_ascii=False)
+    return json.dumps([doctype, source_key(items[iid]["path"]), options, extra or {}, comp, wordbreak.custom_words()], sort_keys=True, ensure_ascii=False)
 
 
 def from_preview(doctype: str, job: Job, options: dict, extra: dict, companions: list, fmt: str):
@@ -298,7 +301,7 @@ def form_fields(dt) -> list:
 
 
 def form_sig(doctype: str, values: dict, options: dict) -> str:
-    return json.dumps([doctype, values or {}, options or {}], sort_keys=True, ensure_ascii=False)
+    return json.dumps([doctype, values or {}, options or {}, wordbreak.custom_words()], sort_keys=True, ensure_ascii=False)
 
 
 def form_check(doctype: str, values: dict) -> dict:

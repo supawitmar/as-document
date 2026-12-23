@@ -6,6 +6,7 @@
     {'src': Path, 'outdir': Path, 'stem': ชื่อไฟล์ไม่รวมนามสกุล, 'kind': ชื่อเรียกผลลัพธ์, 'notes': [...],
      'build': ฟังก์ชัน(logo_src) -> Word HTML ทั้งไฟล์, 'attach': [PDF ที่ต่อท้ายเอกสาร] (ไม่บังคับ)}
     ไฟล์ชื่อเดียวกันในปลายทางถูกเขียนทับ (ฉบับปรับปรุง) — ยกเว้นไฟล์เดิมเปิดค้างอยู่ จะได้ชื่อใหม่ (2) … แทน
+    ทุกงานที่ใช้ 'build' กันการตัดบรรทัดกลางคำ/ชื่อ/ตัวเลขกับหน่วยให้เอง (core/wordbreak.py) — 'nobreak': False = ปิด
     หรือแทน 'build' ด้วย 'source': ไฟล์ Word ที่จัดรูปแบบแล้ว (.docx) — เปิดแล้วบันทึกตามต้นฉบับ ไม่สร้างใหม่
 เอกสารแนบต่อท้ายเฉพาะไฟล์ .pdf (หน้าจริงของ PDF) — ไฟล์ .docx เป็นหนังสืออย่างเดียว
 ทุกงานในรอบเดียวแปลงใน Word ตัวเดียว (assets/to_docx.ps1); path ชั่วคราวเป็น ASCII เพราะส่งผ่าน PowerShell/COM
@@ -17,7 +18,7 @@ import tempfile
 import urllib.request
 from pathlib import Path
 
-from core import ASSETS, NO_WINDOW
+from core import ASSETS, NO_WINDOW, wordbreak
 
 LOGO_URL = "https://graduate.mahidol.ac.th/prof/admin/pic/logo_mu1.jpg"
 LOGO_FILE = ASSETS / "logo_mu1.jpg"
@@ -111,13 +112,17 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
     for n, e in enumerate(entries):
         od, stem = Path(e["outdir"]), e["stem"]
         od.mkdir(parents=True, exist_ok=True)
+        nobreak = []
         if e.get("source"):                     # ไฟล์ Word ที่มีอยู่แล้ว: คัดลอกไปที่ path ภาษาอังกฤษ แล้วให้ Word เปิด
             tmp_html = tmp / f"doc{n}{Path(e['source']).suffix.lower()}"
             shutil.copy2(e["source"], tmp_html)
         else:
             tmp_html = tmp / f"doc{n}.htm"
-            tmp_html.write_text(e["build"](logo), encoding="utf-8")
-        job = {"in": str(tmp_html), "tighten": bool(e.get("tighten"))}
+            page = e["build"](logo)
+            tmp_html.write_text(page, encoding="utf-8")
+            if e.get("nobreak", True):
+                nobreak = wordbreak.units(page)
+        job = {"in": str(tmp_html), "tighten": bool(e.get("tighten")), "units": nobreak}
         if fmt != "pdf":
             job["docx"] = str(tmp / f"doc{n}.docx")
         if fmt != "docx":

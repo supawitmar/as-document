@@ -326,6 +326,15 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .pick select:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
 :root[data-theme="dark"] .pick select { color-scheme: dark; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pick select { color-scheme: dark; } }
+.nobreak { margin-top: 14px; border-top: 1px solid var(--line); padding-top: 12px; }
+.nobreak summary { cursor: pointer; font-size: 13px; color: var(--muted); font-weight: 500; }
+.nobreak summary span { margin-left: 6px; color: var(--primary); }
+.nobreak p { margin: 8px 0; font-size: 12.5px; color: var(--muted); line-height: 1.55; }
+.nobreak textarea {
+  width: 100%; box-sizing: border-box; resize: vertical; padding: 8px 10px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 13.5px; line-height: 1.6;
+}
+.nobreak textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
 .seg.fmt { grid-template-columns: 1fr 1fr 1.25fr; }
 .seg.fmt button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .seg.fmt button.on { color: var(--primary); }
@@ -440,6 +449,11 @@ main { display: flex; flex-direction: column; gap: 20px; }
           <button id="destFolder">เลือกโฟลเดอร์…</button>
         </div>
         <div class="dest-path" id="destPath"></div>
+        <details class="nobreak" id="nobreak">
+          <summary>คำที่ห้ามตัดบรรทัด<span id="nobreakCount"></span></summary>
+          <p>โปรแกรมกันคำทั่วไป ชื่อปริญญา ตำแหน่ง ชื่อคน และตัวเลขกับหน่วยให้แล้ว — เพิ่มเฉพาะคำที่ยังเห็นถูกตัด บรรทัดละคำ ใช้กับเอกสารทุกประเภท</p>
+          <textarea id="nobreakWords" rows="4" spellcheck="false" placeholder="เช่น ระบบสารสนเทศเพื่อการจัดการ" aria-label="คำที่ห้ามตัดบรรทัด บรรทัดละคำ"></textarea>
+        </details>
       </section>
 
       <section class="card run-panel">
@@ -509,6 +523,8 @@ const icon = (name, size = 16) =>
 const SPIN = `<svg class="spin" width="15" height="15" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.5" stroke-linecap="round" aria-hidden="true"><path d="M21 12a9 9 0 1 1-6.2-8.6"/></svg>`;
 document.querySelectorAll("[data-icon]").forEach((el) => (el.outerHTML = icon(el.dataset.icon, +(el.dataset.size || 17))));
 
+// แปลง/ดูตัวอย่าง: รอค่าที่เพิ่งแก้ในแผงตัวเลือกบันทึกเสร็จก่อน
+const apiSaved = async (path, body) => { await state.saving; return api(path, body); };
 async function api(path, body) {
   const res = await fetch(path, {
     method: body === undefined ? "GET" : "POST",
@@ -860,7 +876,7 @@ async function convertForm() {
   renderPanel();
   try {
     const { dest, outdir } = state.settings;
-    const r = await api("/api/form/convert", { doctype: d.id, values: formSent(d),
+    const r = await apiSaved("/api/form/convert", { doctype: d.id, values: formSent(d),
       settings: { format: fmt(), dest, outdir, options: { [d.id]: opts() } } });
     fs.result = r;
     if (r.ok) {
@@ -978,6 +994,9 @@ function renderSettings() {
     $(id).classList.toggle("on", fmt() === f);
     $(id).setAttribute("aria-checked", fmt() === f);
   }
+  const words = s.nobreak_words || [], box = $("nobreakWords");
+  if (document.activeElement !== box) box.value = words.join("\n");
+  $("nobreakCount").textContent = words.length ? `${words.length} คำ` : "";
   const folder = s.dest === "folder" && s.outdir;
   $("destSame").classList.toggle("on", !folder);
   $("destFolder").classList.toggle("on", !!folder);
@@ -987,10 +1006,12 @@ function renderSettings() {
     : `<span>${formOnly ? "เอกสารจากฟอร์มจะบันทึกใน Downloads" : "ไฟล์ที่ลากมาวางจะบันทึกใน Downloads"}</span>`;
 }
 
-async function saveSettings(patch) {
+function saveSettings(patch) {      // state.saving: ให้การแปลง/ดูตัวอย่างรอจนบันทึกค่าล่าสุดเสร็จก่อน
   state.settings = { ...state.settings, ...patch };
   render();
-  try { state.settings = (await api("/api/settings", patch)).settings; } catch (e) { toast(e.message, "alert"); }
+  return (state.saving = (async () => {
+    try { state.settings = (await api("/api/settings", patch)).settings; } catch (e) { toast(e.message, "alert"); }
+  })());
 }
 // ตัวเลือกของประเภทเอกสารที่เปิดอยู่ (เช่น ติ๊กหนังสือขออนุมัติ, แท็บ)
 function saveOptions(patch) {
@@ -1051,6 +1072,9 @@ $("docChecks").addEventListener("change", (e) => {
   }
   const t = e.target.closest("input[data-toggle]");
   if (t) saveOptions({ [t.dataset.toggle]: t.checked });
+});
+$("nobreakWords").addEventListener("change", (e) => {      // บันทึกเมื่อออกจากช่อง — ตัวอย่างที่สร้างไว้ก่อนหน้าจะสร้างใหม่เอง
+  saveSettings({ nobreak_words: e.target.value.split("\n").map((w) => w.trim()).filter(Boolean) });
 });
 $("fmtDocx").onclick = () => saveSettings({ format: "docx" });
 $("fmtPdf").onclick = () => saveSettings({ format: "pdf" });
@@ -1132,7 +1156,7 @@ async function convertItems(todo, format = fmt()) {
   try {
     const extra = Object.fromEntries(todo.filter((x) => (x.fields || []).length).map((x) => [x.id, x.values]));
     const { dest, outdir } = state.settings;
-    const { results } = await api("/api/convert", {
+    const { results } = await apiSaved("/api/convert", {
       doctype: dt().id, ids: todo.map((x) => x.id), extra, companions: todo.filter(companion).map((x) => x.id),
       settings: { format, dest, outdir, options: { [dt().id]: opts() } },
     });
@@ -1192,7 +1216,7 @@ async function openPreview(id) {
   pvMessage(`${SPIN}<div>กำลังสร้างตัวอย่างด้วย Microsoft Word…</div><div style="font-size:12.5px">อาจใช้เวลาสักครู่</div>`);
   $("pvClose").focus();
   try {
-    const r = await api("/api/preview", { doctype: dt().id, id, options: opts(), companions: companionIds(),
+    const r = await apiSaved("/api/preview", { doctype: dt().id, id, options: opts(), companions: companionIds(),
       extra: (it.fields || []).length ? it.values : {} });
     if (seq !== pvSeq) return;           // ผู้ใช้ปิด/เปิดตัวอย่างอื่นไปแล้ว
     if (!r.ok) return pvMessage(`${icon("alert", 28)}<div>${esc(r.error)}</div>`, true);
@@ -1218,7 +1242,7 @@ async function openFormPreview() {
   pvMessage(`${SPIN}<div>กำลังสร้างตัวอย่างด้วย Microsoft Word…</div><div style="font-size:12.5px">อาจใช้เวลาสักครู่</div>`);
   $("pvClose").focus();
   try {
-    const r = await api("/api/form/preview", { doctype: d.id, values: formSent(d), options: opts() });
+    const r = await apiSaved("/api/form/preview", { doctype: d.id, values: formSent(d), options: opts() });
     if (seq !== pvSeq) return;
     if (!r.ok) return pvMessage(`${icon("alert", 28)}<div>${esc(r.error)}</div>`, true);
     $("pvNotes").innerHTML = (r.notes || []).map((n) => `<div class="note">${icon("info", 14)}${esc(n)}</div>`).join("");
