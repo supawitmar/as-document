@@ -22,13 +22,13 @@ SIGNERS = {"th_default": "b", "th_choices": [{"id": "a", "lines": OLD}, {"id": "
 HEAD = ('<html><body><div align="center"><img src="logo.jpg"></div>'
         '<div align="right">บัณฑิตวิทยาลัย งานบริการการศึกษา<br>ถนนสมมติ</div><br><br>'
         'ที่ อว 78.02 /<br>วันที่ &nbsp;&nbsp; ธันวาคม 2569<br>เรื่อง ขอเรียนเชิญเป็นอาจารย์ผู้สอน<br><br>'
-        'เรียน  รองศาสตราจารย์ ดร. สมปอง ทดสอบ</div><br>'
+        'เรียน  รองศาสตราจารย์ ดร. สมปอง ทดสอบ</div><br>'  # allow-name
         '&nbsp;&nbsp;บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล ได้พิจารณาเห็นว่าท่านมีประสบการณ์ในการสอนวิชา<br>'
         '<table width="100%"><tr><td width="20%" align="right">TEST501 : </td><td>SAMPLE COURSE</td></tr>'
         '<tr><td width="20%" align="right">หัวข้อ : </td><td>หัวข้อทดสอบ</td></tr></table>'
         '<br>จึงขอเรียนเชิญท่านบรรยายวิชาดังกล่าว<br><br>&nbsp;&nbsp;บัณฑิตวิทยาลัย ขอขอบพระคุณอย่างยิ่งมา ณ โอกาสนี้<br><br>')
 SIGN_LINES = "<br>".join(NEW)
-TAIL = '<br><br>ติดต่ออาจารย์ผู้รับผิดชอบวิชา อาจารย์ ดร. สมศรี มีสุข<br>โทรศัพท์ 020000000<br></body></html>'
+TAIL = '<br><br>ติดต่ออาจารย์ผู้รับผิดชอบวิชา อาจารย์ ดร. สมศรี มีสุข<br>โทรศัพท์ 020000000<br></body></html>'  # allow-name
 DIV_FORMAT = HEAD + f'<div align="right">ขอแสดงความนับถือ&nbsp;&nbsp;<br>&nbsp;<br><br><br>{SIGN_LINES}</div>' + TAIL
 TABLE_FORMAT = HEAD + ('<table width="100%"><tr><td width="30%"></td><td width="70%" align="center">'
                        f'ขอแสดงความนับถือ<br><br><br>{SIGN_LINES}</td></tr></table>') + TAIL
@@ -37,7 +37,7 @@ WORD_TABLE_FORMAT = (
     "<html><head><meta name=ProgId content=Word.Document></head><body><div class=WordSection1>"
     "<p class=MsoNormal align=right style='text-align:right'><span lang=TH>บัณฑิตวิทยาลัย งานบริการการศึกษา<br>ถนนสมมติ</span></p>"
     "<p class=MsoNormal><span lang=TH>ที่ อว 78.02 /<br>วันที่ ธันวาคม 2569<br>เรื่อง ขอเรียนเชิญเป็นอาจารย์ผู้สอน<br><br>"
-    "เรียน รองศาสตราจารย์ ดร. สมปอง ทดสอบ</span></p>"
+    "เรียน รองศาสตราจารย์ ดร. สมปอง ทดสอบ</span></p>"  # allow-name
     "<p class=MsoNormal><span lang=TH>บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล ได้พิจารณาเห็นว่าท่านมีประสบการณ์ในการสอนวิชา</span></p>"
     "<table class=MsoNormalTable><tr><td><p class=MsoNormal align=right><span>TEST501 : </span></p></td>"
     "<td><p class=MsoNormal><span>SAMPLE COURSE</span></p></td></tr></table>"
@@ -46,7 +46,7 @@ WORD_TABLE_FORMAT = (
     "<table class=MsoNormalTable><tr><td width='30%'><p class=MsoNormal>&nbsp;</p></td>"
     "<td width='70%'><p class=MsoNormal align=center><span lang=TH>ขอแสดงความนับถือ<br><br></span></p>"
     f"<p class=MsoNormal align=center><span lang=TH><br>{SIGN_LINES}</span></p></td></tr></table>"
-    "<p class=MsoNormal><span lang=TH><br>ติดต่ออาจารย์ผู้รับผิดชอบวิชา อาจารย์ ดร. สมศรี มีสุข<br>"
+    "<p class=MsoNormal><span lang=TH><br>ติดต่ออาจารย์ผู้รับผิดชอบวิชา อาจารย์ ดร. สมศรี มีสุข<br>"  # allow-name
     "โทรศัพท์ 020000000</span></p></div></body></html>")
 EN_TABLE_FORMAT = (
     '<html><body><div align="center">Mahidol University</div><div align="left">Ref.No.78.02 /<br>December , 2026</div>'
@@ -80,7 +80,7 @@ class SignerData(unittest.TestCase):
     def test_legacy_th_key(self):
         self.write({**SIGNERS, "th": list(OLD)})                    # ซ้ำกับตัวเลือกเดิม -> ข้าม
         self.assertEqual([c["id"] for c in letter.th_signers()], ["b", "a"])
-        mine = ["(อาจารย์ ดร. สมใจ แก้ไขเอง)", "ตำแหน่งที่เครื่องนี้แก้"]
+        mine = ["(อาจารย์ ดร. สมใจ แก้ไขเอง)", "ตำแหน่งที่เครื่องนี้แก้"]  # allow-name
         self.write({**SIGNERS, "th": mine})                         # เครื่องนั้นแก้เอง -> ต่อเป็นตัวเลือก
         choices = letter.th_signers()
         self.assertEqual(choices[-1], {"id": "th-local", "lines": mine})
@@ -126,7 +126,7 @@ class SignOffParsing(unittest.TestCase):
         self.assertEqual(L.rows[0], ("TEST501", "SAMPLE COURSE"))
         self.assertEqual(L.closing[-1], "บัณฑิตวิทยาลัย ขอขอบพระคุณอย่างยิ่งมา ณ โอกาสนี้")
         self.assertEqual([x.strip("\xa0 ") for x in L.signature], ["ขอแสดงความนับถือ"] + NEW)
-        self.assertEqual(L.contact, ["ติดต่ออาจารย์ผู้รับผิดชอบวิชา อาจารย์ ดร. สมศรี มีสุข", "โทรศัพท์ 020000000"])
+        self.assertEqual(L.contact, ["ติดต่ออาจารย์ผู้รับผิดชอบวิชา อาจารย์ ดร. สมศรี มีสุข", "โทรศัพท์ 020000000"])  # allow-name
         self.assertFalse(any("ขอแสดงความนับถือ" in p or "ติดต่อ" in p for p in L.closing))
         return L
 
