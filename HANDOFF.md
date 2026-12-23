@@ -217,7 +217,7 @@ wordbreak เลือกช่วงที่ห้ามตัด (hard: ค�
 | งาน | ทำที่ |
 |---|---|
 | **เพิ่มเอกสารประเภทใหม่** | คัดลอก `doctypes/_template/` → ทำตาม [doctypes/README.md](doctypes/README.md) |
-| เพิ่ม/เปลี่ยนผู้ลงนาม (บฑ.31) | `th_choices` (รายชื่อให้เลือก: `lines` = ไทย, `en` = อังกฤษ — เก็บคนเดิมไว้) และ `th_default` ใน `doctypes/bt31/data/signers.json` |
+| เพิ่ม/เปลี่ยนผู้ลงนาม (บฑ.31) | `th_choices` (รายชื่อให้เลือก: `lines` = ไทย, `en` = อังกฤษ, `layout` = แกนกลางลายเซ็นของคนนั้นแยกภาษา — เก็บคนเดิมไว้) และ `th_default` ใน `doctypes/bt31/data/signers.json` |
 | เพิ่ม/แก้ชื่อวิชาภาษาอังกฤษ | `doctypes/bt31/data/courses.json` |
 | เพิ่มชื่อส่วนงานภาษาอังกฤษ | `FACULTY_EN` ใน `doctypes/bt31/eform.py` (หรือ `doctypes/bt31/data/translations.json` เฉพาะเครื่อง) |
 | เปลี่ยนรูปแบบชื่อไฟล์ | `output_stem()` ใน `doctypes/bt31/letter.py` |
