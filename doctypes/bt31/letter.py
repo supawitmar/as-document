@@ -14,6 +14,26 @@ from core.text import NB, THAI, clean, safe_stem
 DATA = Path(__file__).resolve().parent / "data"
 COURSES = JsonFile(DATA / "courses.json", legacy=BASE / "courses.json", sort_keys=True)   # รหัสวิชา -> ชื่อภาษาอังกฤษ
 COURSES_FILE = COURSES.path
+SIGNERS = JsonFile(DATA / "signers.json", legacy=BASE / "signers.json")
+SIGNERS_FILE = SIGNERS.path
+# ผู้ลงนาม: หนังสือภาษาไทยเลือกได้ในโปรแกรม (th_choices — เก็บคนเดิมไว้เป็นตัวเลือก, ค่าเริ่มต้น th_default)
+#   หนังสือภาษาอังกฤษใช้คนเดียว (en) · เจ้าของเปลี่ยนผู้ลงนามไทยเป็นคนใหม่ 23 ธ.ค. 2569
+DEFAULT_SIGNERS = {
+    "th_default": "th-2",
+    "th_choices": [
+        {"id": "th-2", "lines": ["(ผู้ช่วยศาสตราจารย์ ดร.สินีวัลยา วิชิต)",
+                                 "รองคณบดีฝ่ายวิเทศสัมพันธ์ พัฒนาเครือข่าย และกิจการนักศึกษา",
+                                 "ปฏิบัติหน้าที่แทนรองคณบดีฝ่ายแผนและพัฒนาคุณภาพ",
+                                 "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล"]},
+        {"id": "th-1", "lines": ["(รองศาสตราจารย์ ดร. กภ.วรินทร์ กฤตยาเกียรณ)",
+                                 "รองคณบดีฝ่ายแผนและพัฒนาคุณภาพ",
+                                 "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย"]},
+    ],
+    "en": ["(Associate Professor Dr. Warin Krityakiarana)",
+           "Deputy Dean for Planning and Quality Assurance",
+           "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"],
+}
+SIGN_OFF_TH = "ขอแสดงความนับถือ"
 
 COURSE_CODE = re.compile(r"^(?:วิชา\s*)?([A-Z]{2,6}\s?\d{3,4})\s*:?$")
 CREDITS = re.compile(r"\s*\d+(?:\s*\([\d\s\-]+\))?\s*(?:หน่วยกิต|credits?)\s*$", re.I)
@@ -132,6 +152,52 @@ def learn_course(L: Letter, courses: dict):
 
 
 # ---------- ชื่อเรียก / ชื่อไฟล์ ----------
+def load_signers() -> dict:
+    data = SIGNERS.load()
+    if not isinstance(data, dict):
+        SIGNERS.save(DEFAULT_SIGNERS)
+        data = {}
+    return {**DEFAULT_SIGNERS, **data}
+
+
+def th_signers() -> list:
+    """ผู้ลงนามหนังสือภาษาไทยให้เลือก [{'id', 'lines'}] — ค่าเริ่มต้น (th_default) อยู่ลำดับแรกเสมอ
+    เครื่องที่ติดตั้งรุ่นก่อนอาจยังมีคีย์ "th" เดิม (ตัวอัปเดตรวมไฟล์ data ระดับคีย์บนสุด): ถ้าไม่ซ้ำกับใครในรายการ
+    แปลว่าเครื่องนั้นแก้ผู้ลงนามเอง -> ต่อท้ายเป็นตัวเลือก, ถ้าซ้ำ -> ข้าม"""
+    data = load_signers()
+    choices = [{"id": str(c["id"]), "lines": [str(x) for x in c["lines"]]} for c in data.get("th_choices") or []
+               if isinstance(c, dict) and c.get("id") and c.get("lines")]
+    choices = choices or [dict(c) for c in DEFAULT_SIGNERS["th_choices"]]
+    old = data.get("th")
+    if isinstance(old, list) and any(clean(str(x)) for x in old) and \
+            not any([clean(str(x)) for x in old] == [clean(x) for x in c["lines"]] for c in choices):
+        choices.append({"id": "th-local", "lines": [str(x) for x in old]})
+    default = data.get("th_default")
+    return sorted(choices, key=lambda c: c["id"] != default)
+
+
+def th_signer(signer_id: str = "") -> list:
+    """บรรทัดผู้ลงนามที่เลือก — "" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้น"""
+    choices = th_signers()
+    return next((c["lines"] for c in choices if c["id"] == signer_id), choices[0]["lines"])
+
+
+def signer_name(lines: list) -> str:
+    """ชื่อผู้ลงนาม (บรรทัดในวงเล็บ) ไม่รวมวงเล็บ เช่น 'รองศาสตราจารย์ ดร. สมชาย ใจดี'"""
+    return next((clean(x)[1:].rstrip(")").strip() for x in lines if clean(x).startswith("(")), "")
+
+
+def use_signer(L: Letter, signer_id: str = "") -> list:
+    """หนังสือภาษาไทย: ผู้ลงนามตามที่เลือกในโปรแกรม แทนที่ระบุในไฟล์ — คืนหมายเหตุถ้าไฟล์ระบุคนอื่น
+    (เทียบเฉพาะชื่อ ไม่สนช่องว่าง)"""
+    lines = th_signer(signer_id)
+    was, now = signer_name(L.signature), signer_name(lines)
+    L.signature = [SIGN_OFF_TH] + list(lines)
+    if was and re.sub(r"\s", "", was) != re.sub(r"\s", "", now):
+        return [f"ไฟล์ระบุผู้ลงนาม “{was}” — หนังสือใช้ “{now}” ตามที่เลือกในโปรแกรม"]
+    return []
+
+
 def lang_label(lang: str) -> str:
     return {"th": "หนังสือภาษาไทย · บฑ.31", "en": "หนังสือภาษาอังกฤษ · GR.31"}.get(lang, "ไม่ทราบภาษา")
 

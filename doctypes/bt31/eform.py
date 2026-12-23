@@ -17,20 +17,11 @@ from core.store import JsonFile
 from core.text import NB, THAI, clean
 
 from .layout import render_letters
-from .letter import DATA, Letter, fix_text, subject_of, use_attachment, lang_label, load_courses, output_stem, save_courses
+from .letter import (DATA, DEFAULT_SIGNERS, SIGN_OFF_TH, SIGNERS, SIGNERS_FILE, Letter, fix_text, subject_of,  # noqa: F401
+                     use_attachment, lang_label, load_courses, load_signers, output_stem, save_courses, th_signer)
 
-SIGNERS = JsonFile(DATA / "signers.json", legacy=BASE / "signers.json")               # ผู้ลงนาม {"th": [...], "en": [...]}
 TRANSLATIONS = JsonFile(DATA / "translations.json", legacy=BASE / "translations.json", sort_keys=True)
-SIGNERS_FILE = SIGNERS.path
 TRANSLATIONS_FILE = TRANSLATIONS.path   # คำแปลที่ผู้ใช้กรอก {ข้อความไทย: English} ใช้ซ้ำครั้งต่อไป (เฉพาะเครื่อง)
-DEFAULT_SIGNERS = {
-    "th": ["(รองศาสตราจารย์ ดร. กภ.วรินทร์ กฤตยาเกียรณ)",
-           "รองคณบดีฝ่ายแผนและพัฒนาคุณภาพ",
-           "ปฏิบัติหน้าที่แทนคณบดีบัณฑิตวิทยาลัย"],
-    "en": ["(Associate Professor Dr. Warin Krityakiarana)",
-           "Deputy Dean for Planning and Quality Assurance",
-           "Acting as Dean of the Faculty of Graduate Studies, Mahidol University"],
-}
 MONTHS_EN = ["January", "February", "March", "April", "May", "June",
              "July", "August", "September", "October", "November", "December"]
 # ชื่อส่วนงานมหาวิทยาลัยมหิดลภาษาอังกฤษ (แก้/เพิ่มได้ใน translations.json)
@@ -237,14 +228,6 @@ def clean_place(s: str) -> str:
     return clean(s.replace("|FAC|", " "))
 
 
-def load_signers() -> dict:
-    data = SIGNERS.load()
-    if not isinstance(data, dict):
-        SIGNERS.save(DEFAULT_SIGNERS)
-        return dict(DEFAULT_SIGNERS)
-    return {**DEFAULT_SIGNERS, **data}
-
-
 def person(d: dict) -> str:
     title = d["title"] if d["title"] not in ("", "-", "อื่นๆ", "อื่น ๆ") else ""
     return clean(f"{title} {d['name']}")
@@ -268,8 +251,8 @@ def needs_unit(place: str) -> bool:
         not re.search(r"มหาวิทยาลัย|บริษัท|(?i:university|ltd|co\.|company|hospital|โรงพยาบาล)", place)
 
 
-def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True) -> tuple:
-    """คืน ([(kind, Letter)], notes)"""
+def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True, signer="") -> tuple:
+    """คืน ([(kind, Letter)], notes) — signer: id ผู้ลงนามที่เลือก ("" = ค่าเริ่มต้น)"""
     today = today or dt.date.today()
     notes = []
     course_name = d["course_en"] or d["course_th"]      # ใช้ชื่อวิชาภาษาอังกฤษเสมอ
@@ -283,7 +266,7 @@ def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True) -
                  ("เวลา", fix_text(s["time"])), ("สถานที่", place)]
     header_common = {"ref": "ที่ อว 78.02 /",
                      "date": f"วันที่{NB * 4} {MONTHS_TH[today.month - 1]} {today.year + 543}"}
-    signers = load_signers()["th"]
+    signers = th_signer(signer)
     contact = []
     if d["contact"]:
         contact.append(f"ติดต่ออาจารย์ผู้รับผิดชอบวิชา {d['contact']}")
@@ -293,7 +276,7 @@ def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True) -
     letters = []
     if "invite" in kinds:
         L = Letter(kind="invite", lang="th", address=list(ADDRESS_TH), rows=list(rows),
-                      signature=["ขอแสดงความนับถือ"] + signers, contact=list(contact))
+                      signature=[SIGN_OFF_TH] + signers, contact=list(contact))
         L.header = {**header_common, "subject": subject_of(L), "to": f"เรียน {who}"}
         L.body = [clean(f"บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล และคณะกรรมการบริหารหลักสูตร {d['program']} "
                            f"{track_text_th(d)} {d['faculty']} "
@@ -309,7 +292,7 @@ def build_letters_th(d: dict, kinds: list, today=None, inform_supervisor=True) -
             notes.append("แบบฟอร์มไม่ได้ระบุผู้บังคับบัญชาที่ต้องขออนุมัติ — ไม่ได้สร้างหนังสือขออนุมัติ")
         else:
             L = Letter(kind="approve", lang="th", address=list(ADDRESS_TH), rows=list(rows),
-                          signature=["ขอแสดงความนับถือ"] + signers, contact=list(contact))
+                          signature=[SIGN_OFF_TH] + signers, contact=list(contact))
             L.header = {**header_common, "subject": subject_of(L), "to": f"เรียน {d['approver']}"}
             L.body = [clean(f"บัณฑิตวิทยาลัย มหาวิทยาลัยมหิดล และคณะกรรมการบริหารหลักสูตร {d['program']} "
                                f"{d['faculty']} มีความประสงค์ขอเรียนเชิญ {who} จาก{d['workplace']} "
@@ -493,8 +476,9 @@ def is_form(path: Path) -> bool:
 
 
 def convert(path: Path, outdir=None, pdf=False, want_approve=False, en=None, log=print, fmt=None,
-            attachment=False, attach_files=()) -> dict:
+            attachment=False, attach_files=(), signer="") -> dict:
     """en: ข้อมูลภาษาอังกฤษที่ผู้ใช้กรอก/แก้ {key: value} (เฉพาะคำร้องขอหนังสือภาษาอังกฤษ)
+    signer: id ผู้ลงนามหนังสือภาษาไทย ("" = ค่าเริ่มต้น)
     คืน {'src', 'ok', 'outputs': [{'kind','docx','pdf'}], 'notes', 'error'}"""
     path = Path(path)
     res = {"src": path, "ok": False, "outputs": [], "notes": [], "error": ""}
@@ -520,7 +504,7 @@ def convert(path: Path, outdir=None, pdf=False, want_approve=False, en=None, log
         save_translations(learned)
         letters, notes = build_letters_en(d, kinds, values)
     else:
-        letters, notes = build_letters_th(d, kinds, inform_supervisor=want_approve)
+        letters, notes = build_letters_th(d, kinds, inform_supervisor=want_approve, signer=signer)
     if d["approver"] and not want_approve:
         notes.append(f"แบบฟอร์มระบุว่าต้องขออนุมัติจาก {d['approver']} — ติ๊ก “ต้องการหนังสือขออนุมัติ” เพื่อสร้างด้วย")
     courses = load_courses()

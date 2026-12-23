@@ -14,7 +14,7 @@ from core.text import NB, THAI, clean, is_word_saved, paragraphs, read_source, t
 
 from .layout import render_letters
 from .letter import (EN_LABELS, NO_TITLE_TH, SUPERVISOR_INFORMED, Letter, course_of, fix_degree, fix_en, subject_of, use_attachment,
-                     fix_text, kind_name, lang_label, learn_course, load_courses, output_stem, save_courses)
+                     fix_text, kind_name, lang_label, learn_course, load_courses, output_stem, save_courses, use_signer)
 
 SIGN_OFF = r"ขอแสดงความนับถือ|Sincerely|Yours|Best regards|Kind regards"
 LANG_SIGNALS = {
@@ -50,6 +50,11 @@ def from_word_html(src: str) -> str:
     return re.sub(r"(?is)<p\b([^>]*)>(.*?)</p>", block, s)
 
 
+def is_sign_table(table_html: str) -> bool:
+    """ตารางที่มีคำลงท้าย (ขอแสดงความนับถือ / Sincerely ...) = ตารางลายเซ็น ไม่ใช่ตารางวิชา"""
+    return any(re.match(SIGN_OFF, clean(x)) for x in to_lines(table_html))
+
+
 def parse(src: str) -> Letter:
     if is_word_saved(src):
         src = from_word_html(src)
@@ -61,7 +66,8 @@ def parse(src: str) -> Letter:
     body = src[i:] if i >= 0 else src
 
     L = Letter()
-    m = re.search(r"(?is)<table.*?</table>", body)
+    # ตารางวิชา = ตารางแรกที่ไม่ใช่ตารางลายเซ็น (ไฟล์รุ่นใหม่วางคำลงท้าย + ผู้ลงนามในตาราง 2 ช่อง)
+    m = next((t for t in re.finditer(r"(?is)<table.*?</table>", body) if not is_sign_table(t.group(0))), None)
     pre, table, post = (body[:m.start()], m.group(0), body[m.end():]) if m else (body, "", "")
     L.lang = detect_lang(" ".join(clean(x) for x in to_lines(body)))
 
@@ -96,11 +102,15 @@ def parse(src: str) -> Letter:
             L.rows.append((cells[0].rstrip(": ").strip(), cells[1]))
 
     # คำลงท้าย / ลายมือชื่อ / ข้อมูลติดต่อ
+    #   แบบเดิม: <div align="right">ขอแสดงความนับถือ ... </div> / แบบใหม่ (ธ.ค. 2569): <table> ช่องขวามีคำลงท้าย + ผู้ลงนาม
     sm = re.search(rf'(?is)<div[^>]*align="?right"?[^>]*>\s*(?={SIGN_OFF})', post)
+    tm = None if sm else next((t for t in re.finditer(r"(?is)<table.*?</table>", post) if is_sign_table(t.group(0))), None)
     if sm:
         closing_html, after = post[:sm.start()], post[sm.end():]
         end = after.lower().find("</div>")
         sig_html, contact_html = (after[:end], after[end + 6:]) if end >= 0 else (after, "")
+    elif tm:
+        closing_html, sig_html, contact_html = post[:tm.start()], tm.group(0), post[tm.end():]
     else:
         closing_html, sig_html, contact_html = post, "", ""
     L.closing = paragraphs(to_lines(closing_html), en=L.lang == "en")
@@ -254,9 +264,10 @@ def inspect(path: Path) -> dict:
 
 
 def convert(files: list, outdir=None, pdf=False, keep_doc=False, log=print, inform_supervisor=True, fmt=None,
-            attachment=False, attach_files=()) -> list:
+            attachment=False, attach_files=(), signer="") -> list:
     """attachment=True: สอนมากกว่า 1 รายการ -> แถวหัวข้อ/วันที่/เวลา/สถานที่ เป็น "รายละเอียดตามเอกสารแนบ"
-    attach_files: PDF ตารางสอนที่ต่อท้ายหนังสือทุกฉบับ"""
+    attach_files: PDF ตารางสอนที่ต่อท้ายหนังสือทุกฉบับ
+    signer: id ผู้ลงนามหนังสือภาษาไทย ("" = ค่าเริ่มต้น) — ใช้แทนผู้ลงนามในไฟล์ (หนังสือภาษาอังกฤษคงตามไฟล์)"""
     """แปลงไฟล์ทั้งหมด คืนรายการผลลัพธ์
     [{'src': Path, 'kind': str, 'docx': Path|None, 'pdf': Path|None, 'doc': Path|None, 'notes': [...], 'error': str}]"""
     courses = load_courses()
@@ -286,6 +297,8 @@ def convert(files: list, outdir=None, pdf=False, keep_doc=False, log=print, info
     entries = []
     for f, L in letters:
         notes = normalize(L, courses, inform_supervisor)
+        if L.lang == "th":
+            notes += use_signer(L, signer)
         if getattr(L, "word_saved", False):
             notes.insert(0, WORD_SAVED_NOTE)
             if "fixletters_docx" in str(f):          # แปลงมาจาก .docx (wordfile.as_export)

@@ -15,11 +15,12 @@ from pathlib import Path
 from core.doctype import DocType
 
 from . import eform, export, wordfile
-from .letter import load_courses, save_courses, learn_course, short_label
+from .letter import load_courses, save_courses, learn_course, short_label, signer_name, th_signers
 
 EXPORT_EXTS = [".doc", ".htm", ".html", *wordfile.EXTS]
 APPROVE_TOGGLE = "want_approve"
 ATTACHMENT = "see_attachment"     # สอนมากกว่า 1 รายการ -> รายละเอียดตามเอกสารแนบ
+SIGNER = "signer_th"              # ผู้ลงนามหนังสือภาษาไทย ("" หรือ id ที่ไม่รู้จัก = ค่าเริ่มต้นใน signers.json)
 
 
 class Bt31(DocType):
@@ -29,7 +30,7 @@ class Bt31(DocType):
     icon = "invite"
     color = "blue"
     order = 10
-    options = {APPROVE_TOGGLE: False, ATTACHMENT: False, "mode": "export"}
+    options = {APPROVE_TOGGLE: False, ATTACHMENT: False, SIGNER: "", "mode": "export"}
     pickers = {
         "export": {"title": "เลือกไฟล์ Export หรือไฟล์ Word ที่จัดแล้ว",
                    "filters": [("ไฟล์ Export / Word", "*.doc *.htm *.html *.docx"), ("ทุกไฟล์", "*.*")]},
@@ -79,6 +80,14 @@ class Bt31(DocType):
              "gate_note": "ติ๊ก “สอนมากกว่า 1 รายการ” เมื่อสอนหลายครั้ง แล้วแนบไฟล์ตารางสอน (PDF) ในช่องนี้"},
         ],
     }
+
+    def manifest(self) -> dict:
+        """รายชื่อผู้ลงนามอ่านจาก signers.json ทุกครั้ง (แก้ไฟล์แล้วเห็นทันที) — ไม่แตะ self.ui ที่ใช้ร่วมกัน"""
+        m = super().manifest()
+        m["selects"] = [{"option": SIGNER, "label": "ผู้ลงนาม (หนังสือภาษาไทย)",
+                         "choices": [{"value": c["id"], "label": signer_name(c["lines"]) or c["lines"][0],
+                                      "desc": " ".join(c["lines"][1:])} for c in th_signers()]}]
+        return m
 
     @staticmethod
     def is_pdf(path: Path) -> bool:
@@ -143,6 +152,7 @@ class Bt31(DocType):
 
     def convert(self, jobs: list, options: dict, pdf: bool, extra: dict, log=lambda m: None) -> dict:
         want = bool(options.get(APPROVE_TOGGLE))
+        signer = str(options.get(SIGNER) or "")
         attach = bool(options.get(ATTACHMENT))
         schedule = [j for j in jobs if self.is_schedule(j.path)] if attach else []
         files = [j.path for j in schedule]
@@ -155,7 +165,7 @@ class Bt31(DocType):
         # PDF หน้า บฑ.31: สร้างหนังสือจากข้อมูลในแบบฟอร์ม
         for j in (j for j in jobs if self.is_pdf(j.path)):
             r = eform.convert(j.path, outdir=j.outdir, want_approve=want, en=extra.get(j.id), log=log, fmt=fmt,
-                              attachment=attach, attach_files=files)
+                              attachment=attach, attach_files=files, signer=signer)
             out[j.id] = {"ok": r["ok"], "error": r["error"], "notes": r["notes"] + no_file,
                          "outputs": [{"kind": o["kind"], "label": short_label(o["kind"]), "docx": o["docx"],
                                       "pdf": o["pdf"], "doc": o["doc"]} for o in r["outputs"]]}
@@ -187,7 +197,7 @@ class Bt31(DocType):
             by_path = {sources[j.id].resolve(): j.id for j in group}
             # ไม่ติ๊ก "ต้องการหนังสือขออนุมัติ" = ไม่ต้องขออนุมัติผู้บังคับบัญชา -> ตัดประโยคแจ้งผู้บังคับบัญชาในหนังสือเชิญ
             for r in export.convert(list(by_path), outdir=dest, log=log, inform_supervisor=want, fmt=fmt,
-                                     attachment=attach, attach_files=files):
+                                     attachment=attach, attach_files=files, signer=signer):
                 jid = by_path.get(Path(r["src"]).resolve())
                 done = bool(r["docx"] or r["pdf"])
                 if jid:
