@@ -126,6 +126,13 @@ class HubFormTests(unittest.TestCase):
         r = app.form_prefill(self.dt.id, self.tmp / "x.pdf")
         self.assertEqual(r["values"], {"name": "สมชาย ใจดี"})
 
+    def test_select_option_is_remembered_but_checks_reset(self):
+        """selects (เช่น ผู้ลงนาม) จำค่าข้ามการเปิดโปรแกรม ช่องติ๊กกลับเป็นค่าเริ่มต้น"""
+        with mock.patch.object(FakeForm, "options", {"signer": "", "extra": False}):
+            app.update_settings({"options": {self.dt.id: {"signer": "b", "extra": True}}})
+            app.reset_checks()
+            self.assertEqual(app.load_settings()["options"][self.dt.id], {"signer": "b", "extra": False})
+
     def test_slot_doctypes_unchanged(self):
         for d in registry.all_doctypes():
             if d.id in ("bt31", "bgks39"):

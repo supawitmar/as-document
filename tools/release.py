@@ -46,7 +46,7 @@ PRIVATE = re.compile(r"(^|/)(settings\.json|converted\.json|translations\.json)$
 PERSON = re.compile(r"(?:นาย|นางสาว|นาง|ดร\.)\s?([ก-๙]{2,})\s+([ก-๙]{3,})")
 FICTIONAL = {"สมชาย", "สมหญิง", "ใจดี", "รักเรียน", "วรินทร์"}
 NOT_NAME = ("และ", "หรือ", "ที่", "เป็น", "ให้", "จาก", "ของ", "เช่น", "ใน", "กับ")   # คำทั่วไปที่ตามหลังคำนำหน้าได้
-CO_AUTHOR = "Co-Authored-By: Claude Opus 5.5 <noreply@anthropic.com>"
+CO_AUTHOR = "Co-Authored-By: Claude Opus 5.6 <noreply@anthropic.com>"
 
 
 def git(*args, check=True) -> str:

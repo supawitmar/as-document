@@ -136,6 +136,10 @@ PDF บฑ.31 ──eform.read_pdf()──► dict ──build_letters_th/en()�
 **ลายมือชื่อ** (`signature_block()`): บล็อกจัดกึ่งกลางทุกบรรทัดบนแกนเดียว ที่ 75% ของความกว้างบรรทัด
 แต่เลื่อนซ้ายให้บรรทัดยาวสุดไม่ล้นขอบขวา — วัดความยาวด้วยฟอนต์จริง (Pillow, `text_width_pt`) ไม่ใช้การเติมช่องว่าง
 
+**ผู้ลงนามภาษาไทย** (`th_signers()`, `use_signer()` ใน letter.py): ตามที่เลือกในโปรแกรมเสมอ ทั้งไฟล์ Export และ PDF บฑ.31 (เจ้าของเลือก 23 ธ.ค. 2569)
+ไฟล์ระบุคนอื่น = มีหมายเหตุ · ภาษาอังกฤษคงตามไฟล์ · ไฟล์ Export ตั้งแต่ ธ.ค. 2569 วางลายเซ็นใน `<table>` แทน `<div align=right>` — `export.parse()` อ่านได้ทั้งสองแบบ
+(แบบตารางของภาษาอังกฤษยังไม่มีตัวอย่างจริง)
+
 **ภาษาของหนังสือ** (`detect_lang()`): นับคำสัญญาณ (เรียน/เรื่อง/ขอแสดงความนับถือ/ที่ อว ↔ Dear/Sincerely/Ref.No/COURSE)
 ตัดสินไม่ได้ = ไม่แปลง; PDF ใช้ช่อง "ภาษาที่ขอหนังสือเชิญ" (`request_lang()`)
 
@@ -160,6 +164,8 @@ PDF บฑ.31 ──eform.read_pdf()──► dict ──build_letters_th/en()�
   ช่อง `remember` จำค่าต่อเครื่องใน settings.json (`form_memory`) · ช่อง `show_if` แสดงตามตัวเลือก (ช่องที่ซ่อนไม่ตรวจ ส่งเป็นค่าว่าง — `core.doctype.field_shown`) · API `/api/form/*` · สัญญาเต็มใน core/doctype.py · ทดสอบ tests/test_hub_form.py
 - หน้าจอไม่มีอะไรผูกกับเอกสารประเภทใด: การ์ดประเภท แท็บ ช่องวางไฟล์ ช่องติ๊ก (`toggle`/`gate`) แถวสรุป และช่องกรอกข้อมูล (`fields`)
   มาจาก manifest/inspect ของประเภทนั้นทั้งหมด (ความหมายแต่ละช่อง: `core/doctype.py`) — ทุกคำขอ API ส่ง `doctype` ไปด้วย
+- แผง "ตัวเลือก": ช่องติ๊ก (`checks`) และรายการให้เลือก 1 อย่าง (`selects` เช่น ผู้ลงนามของ บฑ.31) — ตัวแรก = ค่าเริ่มต้น เก็บเป็น `""`
+  รายการที่เลือกจำไว้ข้ามการเปิดโปรแกรม ส่วนช่องติ๊กกลับเป็นค่าเริ่มต้นทุกครั้ง (`reset_checks`)
 - ไอคอนที่ประเภทเอกสารเลือกได้: ชุด `P` ใน index.html · สี: blue violet teal amber rose green
 - เปิด Edge `--app=<url>` (โปรไฟล์ปกติของผู้ใช้); server ปิดเองเมื่อหน้าต่างชื่อ `APP_WINDOW_TITLE` หายไป
   (ต้องตรงกับ `<title>` ใน index.html — ถ้าเปลี่ยนชื่อโปรแกรมต้องแก้ทั้งสองที่)
@@ -203,7 +209,7 @@ PDF บฑ.31 ──eform.read_pdf()──► dict ──build_letters_th/en()�
 | งาน | ทำที่ |
 |---|---|
 | **เพิ่มเอกสารประเภทใหม่** | คัดลอก `doctypes/_template/` → ทำตาม [doctypes/README.md](doctypes/README.md) |
-| เปลี่ยนผู้ลงนาม (บฑ.31) | `doctypes/bt31/data/signers.json` |
+| เพิ่ม/เปลี่ยนผู้ลงนาม (บฑ.31 ไทย) | `th_choices` (รายชื่อให้เลือก — เก็บคนเดิมไว้) และ `th_default` ใน `doctypes/bt31/data/signers.json` |
 | เพิ่ม/แก้ชื่อวิชาภาษาอังกฤษ | `doctypes/bt31/data/courses.json` |
 | เพิ่มชื่อส่วนงานภาษาอังกฤษ | `FACULTY_EN` ใน `doctypes/bt31/eform.py` (หรือ `doctypes/bt31/data/translations.json` เฉพาะเครื่อง) |
 | เปลี่ยนรูปแบบชื่อไฟล์ | `output_stem()` ใน `doctypes/bt31/letter.py` |

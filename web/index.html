@@ -318,6 +318,14 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .seg button.on { background: var(--card); color: var(--text); box-shadow: var(--shadow); }
 #docChecks .opt { padding-top: 0; margin-bottom: 10px; border-bottom: 1px solid var(--line); padding-bottom: 12px; }
 #docChecks .opt + .opt { border-top: 0; padding-top: 2px; }
+#docChecks .pick { display: block; cursor: default; }
+.pick select {
+  width: 100%; height: 40px; margin: 8px 0 6px; padding: 0 4px; border: 1px solid var(--line); border-radius: 10px;
+  background: var(--card); color: var(--text); font: inherit; font-size: 13px;
+}
+.pick select:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
+:root[data-theme="dark"] .pick select { color-scheme: dark; }
+@media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .pick select { color-scheme: dark; } }
 .seg.fmt { grid-template-columns: 1fr 1fr 1.25fr; }
 .seg.fmt button { display: inline-flex; align-items: center; justify-content: center; gap: 6px; }
 .seg.fmt button.on { color: var(--primary); }
@@ -535,6 +543,8 @@ function toast(msg, ic = "check") {
 const EMPTY_DT = { id: "", modes: [], slots: [], options: {}, accept: [] };
 const dt = () => state.doctypes.find((d) => d.id === state.settings.doctype) || state.doctypes[0] || EMPTY_DT;
 const opts = () => (state.settings.options || {})[dt().id] || {};
+// ตัวเลือกที่เลือกอยู่ของ selects — ไม่ได้เลือก หรือค่าที่จำไว้ไม่มีในรายการแล้ว = ตัวแรก (ค่าเริ่มต้น)
+const selectChoice = (s) => s.choices.find((c) => c.value === opts()[s.option]) || s.choices[0];
 const opt = (k) => !!opts()[k];
 const slotDef = (id) => dt().slots.find((s) => s.id === id);
 const mode = () => {
@@ -575,8 +585,12 @@ function renderHub() {
 
 function renderWorkspace() {
   const d = dt();
-  // ตัวเลือกติ๊กของประเภทเอกสาร (manifest: checks) ในแผงตัวเลือก
-  $("docChecks").innerHTML = (d.checks || []).map((c) => `<label class="opt">
+  // ตัวเลือกของประเภทเอกสารในแผงตัวเลือก: รายการให้เลือก (manifest: selects) แล้วตามด้วยตัวเลือกติ๊ก (checks)
+  $("docChecks").innerHTML = (d.selects || []).map((s) => `<div class="opt pick">
+      <label class="t" for="sel-${esc(s.option)}">${esc(s.label)}</label>${s.desc ? `<div class="d">${esc(s.desc)}</div>` : ""}
+      <select id="sel-${esc(s.option)}" data-select="${esc(s.option)}">${s.choices.map((c) =>
+        `<option value="${esc(c.value)}">${esc(c.label)}</option>`).join("")}</select>
+      <div class="d" data-select-desc="${esc(s.option)}"></div></div>`).join("") + (d.checks || []).map((c) => `<label class="opt">
       <div><div class="t">${esc(c.label)}</div>${c.desc ? `<div class="d">${esc(c.desc)}</div>` : ""}</div>
       <span class="switch"><input type="checkbox" data-toggle="${esc(c.option)}"><span></span></span></label>`).join("");
   $("tabs").hidden = d.modes.length < 2;
@@ -922,6 +936,12 @@ function renderPanel() {
     if (pick) pick.disabled = !slotOn(s);
   }
   document.querySelectorAll("[data-toggle]").forEach((t) => (t.checked = opt(t.dataset.toggle)));
+  (dt().selects || []).forEach((s) => {
+    const c = selectChoice(s), el = document.querySelector(`[data-select="${s.option}"]`);
+    if (!c || !el) return;
+    el.value = c.value;
+    document.querySelector(`[data-select-desc="${s.option}"]`).textContent = c.desc || "";
+  });
 
   // จำนวนหนังสือแยกตามภาษา (เฉพาะไฟล์ที่จะถูกแปลงรอบนี้)
   const todoNow = mine().filter((x) => x.st === "ready" && active(x) && !companion(x));
@@ -1024,6 +1044,11 @@ $("clearBtn").onclick = () => {
   api("/api/remove", { ids }).catch(() => {});
 };
 $("docChecks").addEventListener("change", (e) => {
+  const sel = e.target.closest("select[data-select]");
+  if (sel) {      // ตัวแรก = ค่าเริ่มต้น เก็บเป็น "" เพื่อให้ตามค่าเริ่มต้นใหม่เมื่อรุ่นถัดไปเปลี่ยน
+    const first = dt().selects.find((s) => s.option === sel.dataset.select).choices[0].value;
+    return saveOptions({ [sel.dataset.select]: sel.value === first ? "" : sel.value });
+  }
   const t = e.target.closest("input[data-toggle]");
   if (t) saveOptions({ [t.dataset.toggle]: t.checked });
 });
