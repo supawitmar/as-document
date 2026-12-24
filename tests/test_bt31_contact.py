@@ -63,10 +63,11 @@ class ContactBlock(unittest.TestCase):
         self.assertIn(CONTACT[0], html)
         self.assertNotIn("โทรศัพท์", html)
 
-    def test_english_unchanged_by_fit(self):
+    def test_english_has_own_fit_steps(self):
+        # อังกฤษ: ขั้น 1 ตัดย่อหน้าว่างท้าย, ขั้น 2 ระยะก่อนคำลงท้ายเหลือ 12pt (รายละเอียดใน test_bt31_layout.SignOffGap)
         L = letter(lang="en")
-        self.assertEqual(layout.build_html(L, "logo.jpg", fit=2), layout.build_html(L, "logo.jpg"))
-        self.assertEqual(layout.fit_steps(L), 0)
+        self.assertEqual(layout.fit_steps(L), 2)
+        self.assertEqual(len({layout.build_html(L, "logo.jpg", fit) for fit in (0, 1, 2)}), 3)
 
 
 class FitOnePage(unittest.TestCase):
@@ -77,7 +78,7 @@ class FitOnePage(unittest.TestCase):
         self.assertEqual(tail(layout.build_html(L, "logo.jpg", 1))[-1], tail(layout.build_html(L, "logo.jpg"))[1])
         self.assertEqual((layout.fit_steps(L), layout.fit_steps(letter("invite"))), (2, 0))
 
-    def test_render_letters_retries_only_overflowing_thai_letters(self):
+    def test_render_letters_retries_only_overflowing_letters(self):
         calls, sizes = [], {}
 
         def fake_render(jobs, **kw):
@@ -94,8 +95,9 @@ class FitOnePage(unittest.TestCase):
             return 1 if len(paragraphs(res["html"])) <= sizes[res["src"]] else 2
 
         full = len(paragraphs(layout.build_html(letter("approve"), "logo.jpg")))
-        sizes.update({"fits": full, "one_step": full - 1, "never": 0, "invite": 0, "en": 0})
-        entries = [dict(src=k, letter=letter("invite" if k == "invite" else "approve", lang="en" if k == "en" else "th"),
+        en_one = len(paragraphs(layout.build_html(letter("approve", lang="en"), "logo.jpg", 1)))
+        sizes.update({"fits": full, "one_step": full - 1, "never": 0, "invite": 0, "en": 0, "en_one": en_one})
+        entries = [dict(src=k, letter=letter("invite" if k == "invite" else "approve", lang="en" if k.startswith("en") else "th"),
                         outdir=Path("."), stem=k, notes=[]) for k in sizes]
         saved = layout.render.render, layout.letter_pages
         layout.render.render, layout.letter_pages = fake_render, fake_pages
@@ -103,10 +105,10 @@ class FitOnePage(unittest.TestCase):
             res = layout.render_letters(entries, fmt="pdf", log=lambda *a: None)
         finally:
             layout.render.render, layout.letter_pages = saved
-        self.assertEqual(calls, [list(sizes), ["one_step", "never"], ["never"]])
+        self.assertEqual(calls, [list(sizes), ["one_step", "never", "en", "en_one"], ["never", "en"]])
         self.assertEqual([len(paragraphs(r["html"])) for r in res[:3]], [full, full - 1, full - 2])
         overflow = {r["src"] for r in res if any("ยาวเกิน 1 หน้า" in n for n in r["notes"])}
-        self.assertEqual(overflow, {"never", "invite"})             # ภาษาอังกฤษไม่ตรวจ
+        self.assertEqual(overflow, {"never", "invite", "en"})      # อังกฤษตรวจ 1 หน้าเหมือนไทย
 
 
 class LetterPages(unittest.TestCase):

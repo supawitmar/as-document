@@ -9,7 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.wordhtml import text_width_pt  # noqa: E402
-from doctypes.bt31.layout import build_html  # noqa: E402
+from doctypes.bt31.layout import build_html, sign_gap_en  # noqa: E402
 from doctypes.bt31.letter import Letter  # noqa: E402
 
 TH_TO = "เรียน  ผู้อำนวยการโรงเรียนแพทย์ตัวอย่าง สถาบันการแพทย์สมมติ คณะแพทยศาสตร์โรงพยาบาลตัวอย่าง มหาวิทยาลัยสมมติ"
@@ -35,6 +35,98 @@ class ToLineIndent(unittest.TestCase):
     def test_english_keeps_sample_indent(self):
         p = to_paragraph(build_html(Letter(kind="approve", lang="en", header={"to": EN_TO}), "logo.jpg"), "Dear")
         self.assertEqual(hang(p), (27.7, 27.7))
+
+
+EN_ROWS = [("COURSE", "TEST501 SAMPLE COURSE"), ("TOPIC", "Sample topic"), ("PLACE", "Sample Hall, Mahidol University")]
+EN_SIGN = ["Sincerely yours", "(Dr. Sample Signer)", "Deputy Dean for Sample Affairs"]
+BLANK_EN = sign_gap_en()
+
+
+def between_table_and(html: str, word: str) -> str:
+    """ข้อความ HTML ระหว่างท้ายตารางวิชากับย่อหน้าที่เริ่มคำลงท้าย"""
+    end = html.index(word)
+    start = html.rindex("</table>", 0, end)
+    return html[start:html.rindex("<p", 0, end)]
+
+
+class SignOffGap(unittest.TestCase):
+    """หนังสืออังกฤษ: ระยะก่อน "Sincerely yours" = ย่อหน้าว่าง 16pt 1 ย่อหน้า ทุกฉบับ (แทน margin-bottom 12pt เดิม)
+    ล้นหน้า: ขั้น 1 ตัดย่อหน้าว่างท้าย / ขั้น 2 ระยะกลับเป็น 12pt (ไม่มีย่อหน้าปิดท้าย = margin-top 12pt เหนือลายเซ็น)"""
+    CLOSING = ["We would appreciate your approval."]
+
+    def en(self, closing, fit=0, contact=()):
+        return build_html(Letter(kind="approve", lang="en", header={"to": "Dear Dean of Sample"}, body=["We request."],
+                                 rows=EN_ROWS, closing=closing, signature=EN_SIGN, contact=list(contact)), "logo.jpg", fit)
+
+    def sign_para(self, html):
+        return next(p for p in re.findall(r"(?s)<p class=MsoNormal[^>]*>.*?</p>", html) if "Sincerely yours" in p)
+
+    def test_no_closing_one_blank_line(self):
+        gap = between_table_and(self.en([]), "Sincerely yours")
+        self.assertEqual(gap.count("<p"), 1)
+        self.assertIn(BLANK_EN, gap)
+
+    def test_blank_line_font_matches_signature(self):
+        self.assertIn('font-size:16.0pt;font-family:"TH SarabunPSK"', BLANK_EN)   # ตามไฟล์ของเจ้าของ
+        self.assertNotIn("margin", BLANK_EN)
+        self.assertNotIn("align", BLANK_EN)
+
+    def test_with_closing_blank_line_replaces_margin(self):
+        gap = between_table_and(self.en(self.CLOSING), "Sincerely yours")
+        self.assertEqual(gap.count("<p"), 2)                     # ย่อหน้าปิดท้าย + ย่อหน้าว่าง
+        self.assertTrue(gap.endswith(BLANK_EN))
+        self.assertNotIn("margin-bottom:12.0pt", gap)            # ไม่บวกกับ 12pt เดิม
+        self.assertIn("margin-bottom:2.3pt;text-align:justify", gap)   # ระยะเท่าฉบับที่ลายเซ็นต่อจากตาราง
+        self.assertIn("We would appreciate your approval.", gap)
+
+    def test_same_gap_with_and_without_closing(self):
+        for closing in ([], self.CLOSING):
+            self.assertNotIn("margin-top", self.sign_para(self.en(closing)))
+
+    def test_fit1_drops_tail_keeps_gap(self):
+        for closing in ([], self.CLOSING):
+            full, fit1 = self.en(closing), self.en(closing, 1)
+            self.assertEqual(between_table_and(fit1, "Sincerely yours"), between_table_and(full, "Sincerely yours"))
+            self.assertEqual(fit1.split("Sincerely yours")[1].count("<p"), 0)    # ไม่มีย่อหน้าหลังลายเซ็น
+            self.assertEqual(full.split("Sincerely yours")[1].count("<p"), 2)    # ย่อหน้าว่างท้าย approve (12, 14)
+
+    def test_fit2_with_closing_back_to_12pt(self):
+        gap = between_table_and(self.en(self.CLOSING, 2), "Sincerely yours")
+        self.assertEqual(gap.count("<p"), 1)
+        self.assertIn("margin-bottom:12.0pt", gap)
+        self.assertNotIn(BLANK_EN, gap)
+        self.assertNotIn("margin-top", self.sign_para(self.en(self.CLOSING, 2)))
+
+    def test_fit2_without_closing_keeps_12pt_above_signature(self):
+        html = self.en([], 2)
+        self.assertEqual(between_table_and(html, "Sincerely yours").count("<p"), 0)
+        self.assertIn("margin-top:12.0pt", self.sign_para(html))
+
+    def test_signing_space_and_font_never_change(self):
+        body = {re.sub(r"style='[^']*'", "", self.sign_para(self.en(c, fit), ), count=1)
+                for c in ([], self.CLOSING) for fit in (0, 1, 2)}
+        self.assertEqual(len(body), 1)                           # ที่ว่างลงนาม 3 บรรทัด/ฟอนต์เหมือนกันทุกขั้น
+        self.assertEqual(body.pop().count("&nbsp;"), 3)
+
+    def test_contact_kept_at_every_step(self):
+        for fit in (0, 1, 2):
+            self.assertIn("Contact Sample Office", self.en([], fit, contact=["Contact Sample Office"]))
+
+    def test_no_closing_text_added(self):
+        html = self.en([])
+        self.assertNotIn("appreciate", html)
+        self.assertNotIn("Thank you", html)
+
+    def test_thai_unchanged(self):
+        def th(closing, fit):
+            return build_html(Letter(kind="approve", lang="th", header={"to": "เรียน อาจารย์ ทดสอบ"},
+                                     rows=[("วิชา", "TEST501 SAMPLE COURSE")], closing=closing,
+                                     signature=["ขอแสดงความนับถือ", "(อาจารย์ สมมติ ลงนาม)"]), "logo.jpg", fit)  # allow-name
+        for closing in ([], ["จึงเรียนมาเพื่อโปรดทราบ"]):
+            for fit in (0, 1, 2):
+                html = th(closing, fit)
+                self.assertNotIn(BLANK_EN, between_table_and(html, "ขอแสดงความนับถือ"))
+                self.assertNotIn("margin-top", html.split("ขอแสดงความนับถือ")[0].rsplit("<p", 1)[1])
 
 
 if __name__ == "__main__":

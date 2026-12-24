@@ -52,6 +52,18 @@ EN_TYPES = {
     "invite": dict(closing_breaks=1, closing_indent="tab", tail=(12,)),
     "generic": dict(closing_breaks=1, closing_indent="tab", tail=(12,)),
 }
+# ระยะก่อนคำลงท้าย (Sincerely yours) = ย่อหน้าว่าง 16pt 1 ย่อหน้า ทุกฉบับ ทั้งที่มีและไม่มีย่อหน้าปิดท้าย
+#   ตามไฟล์ที่เจ้าของแก้ 24 ธ.ค. 2569 (วัดใน Word: baseline บรรทัดก่อนลายเซ็น -> Sincerely yours 41.8pt)
+#   แทน margin-bottom 12pt ของย่อหน้าปิดท้ายเดิม (ฉบับที่ไม่มีย่อหน้าปิดท้าย ลายเซ็นเคยติดตาราง)
+# หนังสืออังกฤษต้องจบใน 1 หน้าเหมือนไทย: ล้นแล้วสร้างใหม่ทีละขั้น (ไม่ย่อฟอนต์/บีบตัวอักษร/ลดที่ว่างลงนาม)
+#   ขั้น 1 ตัดย่อหน้าว่างท้ายเอกสาร (tail) / ขั้น 2 ระยะก่อนคำลงท้ายกลับเป็น 12pt แบบเดิม
+#   (ไม่มีย่อหน้าปิดท้าย = เว้นเหนือลายเซ็น 12pt ไม่กลับไปติดตาราง)
+#   ย่อหน้าว่างใช้ฟอนต์ TH SarabunPSK 16pt (ฟอนต์เดียวกับบล็อกลายเซ็น) ตามไฟล์ของเจ้าของ — ความสูงบรรทัดต่างจาก TH Sarabun New
+SIGN_FONT_EN = "TH SarabunPSK"
+#   ย่อหน้าปิดท้ายเว้นใต้ 2.3pt = ที่ว่างใต้ข้อความในแถวตาราง เพื่อให้ระยะเท่ากับฉบับที่ลายเซ็นต่อจากตาราง (41.8pt ทั้งคู่)
+CLOSING_AFTER_EN = "margin-bottom:2.3pt;"
+EN_SIGN_GAP = 12
+EN_FIT_STEPS = 2
 
 
 def para(content: str, align: str = "", line_height=True, justify="", space_after=False, style="") -> str:
@@ -84,8 +96,15 @@ def para_en(content: str, align="", justify=False, margin_bottom=0, tab_stop="",
     return f"<p class=MsoNormal{attr}{style_attr}><span style='{font}'>{content}<o:p></o:p></span></p>\n\n"
 
 
-def build_html_en(L: Letter, logo_src: str) -> str:
+def sign_gap_en() -> str:
+    """ย่อหน้าว่างก่อนคำลงท้ายของหนังสืออังกฤษ (TH SarabunPSK 16pt ชิดซ้าย ไม่มีระยะเพิ่ม)"""
+    return para_en("&nbsp;", font=font_css(SIGN_FONT_EN, 16))
+
+
+def build_html_en(L: Letter, logo_src: str, fit: int = 0) -> str:
+    """fit: ขั้นลดที่ว่างเมื่อล้น 1 หน้า — 1 ตัดย่อหน้าว่างท้าย, 2 ระยะก่อนคำลงท้ายเหลือ 12pt"""
     prof = EN_TYPES[L.kind]
+    blank_gap = bool(L.signature) and fit < 2
     h = L.header
     indent13 = "&nbsp;" * 13
     out = [para_en(f'<img width=90 height=90 src="{logo_src}">', align="center"),
@@ -102,16 +121,21 @@ def build_html_en(L: Letter, logo_src: str) -> str:
     if L.closing:
         indent = INDENT if prof["closing_indent"] == "tab" else indent13
         content = "<br>\n" * prof["closing_breaks"] + "<br>\n<br>\n".join(indent + esc(p) for p in L.closing)
-        out.append(para_en(content, justify=True, margin_bottom=12,
+        out.append(para_en(content, justify=True, margin_bottom=0 if blank_gap else EN_SIGN_GAP,
+                           style=CLOSING_AFTER_EN if blank_gap else "",
                            tab_stop="42.55pt" if prof["closing_indent"] == "tab" else ""))
 
     if L.signature:
         # ฟอนต์ TH SarabunPSK และบรรทัดว่าง 3 บรรทัดสำหรับลงนาม ตามไฟล์ตัวอย่าง (EN)
+        if blank_gap:
+            out.append(sign_gap_en())
         first, *others = [clean(x) for x in L.signature]
-        out.append(signature_block([first, "", "", ""] + others, "TH SarabunPSK", thai=False, center=L.sign_center or SIGN_CENTER))
+        gap = f"margin-top:{EN_SIGN_GAP}.0pt;" if not blank_gap and not L.closing else ""
+        out.append(signature_block([first, "", "", ""] + others, SIGN_FONT_EN, thai=False,
+                                   center=L.sign_center or SIGN_CENTER, extra_style=gap))
     if L.contact:
         out.append(para_en(lines_html([""] + L.contact)))
-    for mb in prof["tail"]:
+    for mb in prof["tail"] if fit < 1 else ():
         out.append(para_en("&nbsp;", margin_bottom=mb))
     return wrap_document(out)
 
@@ -122,14 +146,16 @@ def contact_lines(L: Letter) -> list:
 
 def fit_steps(L: Letter) -> int:
     """จำนวนขั้นที่ลดย่อหน้าว่างได้ (หนังสือที่ไม่มีย่อหน้าว่างท้าย = 0)"""
+    if L.lang == "en":
+        return EN_FIT_STEPS
     prof = DOC_TYPES[L.kind]
     return max([0] + [n for n, drops in FIT_DROPS.items() if prof[drops[-1]]]) if L.lang == "th" else 0
 
 
 def build_html(L: Letter, logo_src: str, fit: int = 0) -> str:
-    """fit: ขั้นการลดย่อหน้าว่างท้าย (FIT_DROPS) เมื่อหนังสือภาษาไทยล้น 1 หน้า"""
+    """fit: ขั้นการลดย่อหน้าว่างท้าย (FIT_DROPS / อังกฤษ EN_FIT_STEPS) เมื่อหนังสือล้น 1 หน้า"""
     if L.lang == "en":
-        return build_html_en(L, logo_src)
+        return build_html_en(L, logo_src, fit)
     prof = {**DOC_TYPES[L.kind], **{k: False for k in FIT_DROPS.get(fit, ())}}
     h = L.header
     out = [para(f'<img width=90 height=90 src="{logo_src}">', align="center", line_height=False)]
@@ -187,7 +213,7 @@ def letter_pages(res: dict, attach=()) -> int:
 def render_letters(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> list:
     """สร้างไฟล์จาก Letter ที่จัดรูปแบบแล้ว
     entries: [{'src': Path, 'letter': Letter, 'outdir': Path, 'stem': str, 'notes': [...]}]
-    หนังสือภาษาไทยที่ล้น 1 หน้า: สร้างใหม่โดยลดย่อหน้าว่างท้าย (FIT_DROPS) ถ้ายังล้นแจ้งในหมายเหตุ"""
+    หนังสือที่ล้น 1 หน้า: สร้างใหม่โดยลดย่อหน้าว่าง (ไทย FIT_DROPS / อังกฤษ EN_FIT_STEPS) ถ้ายังล้นแจ้งในหมายเหตุ"""
     # tighten: คำเดียวตกบรรทัดท้ายย่อหน้า → Word บีบตัวอักษรบรรทัดก่อนหน้าให้คำนั้นขึ้นไปอยู่ด้วย (assets/to_docx.ps1)
     def job(e, fit=0):
         return dict(src=e["src"], outdir=e["outdir"], stem=e["stem"], notes=e["notes"], kind=kind_name(e["letter"]),
@@ -195,10 +221,10 @@ def render_letters(entries: list, pdf=False, keep_doc=False, log=print, fmt=None
                     build=lambda logo, L=e["letter"]: build_html(L, logo, fit))
 
     def pages(i):
-        return letter_pages(results[i], entries[i].get("attach") or ()) if entries[i]["letter"].lang == "th" else 0
+        return letter_pages(results[i], entries[i].get("attach") or ()) if entries[i]["letter"].lang in ("th", "en") else 0
 
     results = render.render([job(e) for e in entries], pdf=pdf, keep_doc=keep_doc, log=log, fmt=fmt)
-    for fit in sorted(FIT_DROPS):
+    for fit in range(1, max(max(FIT_DROPS), EN_FIT_STEPS) + 1):
         over = [i for i in range(len(entries)) if fit_steps(entries[i]["letter"]) >= fit and pages(i) > 1]
         if not over:
             continue
