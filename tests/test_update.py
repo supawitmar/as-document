@@ -88,6 +88,56 @@ class ApplyTreeTests(unittest.TestCase):
         inst = jload(self.inst / ".update/installed.json")
         self.assertEqual((inst["version"], inst["tag"], inst["source"]), ("1.1", "v1.1", "ทดสอบ"))
 
+    def snapshot(self):
+        return {p.relative_to(self.inst).as_posix(): p.read_bytes() for p in self.inst.rglob("*") if p.is_file()}
+
+    def test_failed_update_restores_old_version(self):
+        """ติดตั้งพลาดกลางทางที่จุดใดก็ตาม = ได้รุ่นเดิมครบทุกไฟล์"""
+        old = self.tmp / "v1"
+        for d in (self.inst, old):
+            make_tree(d, "1.0", 1, {"A101": "OLD"}, {"th": ["เดิม"], "en": ["old"]}, extra=["gone.py"])
+        update.apply_tree(old, self.inst, log=lambda m: None)
+        jsave(self.inst / "doctypes/bt31/data/courses.json", {"A101": "OLD", "LOCAL1": "เรียนรู้เอง"}, sort=True)
+        before = self.snapshot()
+        make_tree(self.new, "1.1", 2, {"A101": "NEW", "B202": "NEW"}, {"th": ["เดิม"], "en": ["new"]}, extra=["added.py", "core/added2.py"])
+        (self.new / "app.py").write_text("# app รุ่นใหม่\n", encoding="utf-8")
+        real, calls = update._copy, [0]
+        update._copy = lambda s, d: (calls.__setitem__(0, calls[0] + 1), real(s, d))
+        try:
+            update.apply_tree(self.new, self.tmp / "count", log=lambda m: None)      # นับจำนวนครั้งที่คัดลอก
+        finally:
+            update._copy = real
+        for stop in range(1, calls[0] + 1):
+            n = [0]
+
+            def flaky(s, d):
+                n[0] += 1
+                if n[0] == stop:
+                    raise PermissionError("ไฟล์เปิดค้าง")
+                real(s, d)
+            with mock.patch.object(update, "_copy", flaky):
+                try:
+                    update.apply_tree(self.new, self.inst, log=lambda m: None)
+                    done = True
+                except RuntimeError as e:
+                    done = False
+                    self.assertIn("ยังเป็นรุ่นเดิม", str(e))
+            if done:
+                break                                                                 # คัดลอกน้อยกว่าติดตั้งใหม่ — ครบทุกจุดแล้ว
+            after = {k: v for k, v in self.snapshot().items() if not k.endswith(".bak")}
+            self.assertEqual(after, before, f"พลาดที่ไฟล์ลำดับ {stop}")
+        self.assertGreater(stop, 4)
+        self.assertEqual(jload(self.inst / "version.json")["version"], "1.1")
+        self.assertEqual(jload(self.inst / "doctypes/bt31/data/courses.json"), {"A101": "NEW", "B202": "NEW", "LOCAL1": "เรียนรู้เอง"})
+        self.assertFalse((self.inst / "gone.py").exists())
+
+    def test_version_file_is_written_last(self):
+        make_tree(self.new, "1.1", 2, {"A": "1"}, {"th": []}, extra=["zz.py"])
+        order, real = [], update._copy
+        with mock.patch.object(update, "_copy", lambda s, d: (order.append(d.name), real(s, d))):
+            update.apply_tree(self.new, self.inst, log=lambda m: None)
+        self.assertEqual(order[-1], "version.json")
+
     def test_refuses_dev_checkout_and_self_install(self):
         make_tree(self.inst, "1.0", 1, {}, {})
         make_tree(self.new, "1.1", 2, {}, {})
@@ -273,6 +323,19 @@ class InstallWithNewUpdaterTests(unittest.TestCase):
             self.assertTrue((inst / "อัปเดตระบบปรับเอกสาร.bat").exists())
         finally:
             shutil.rmtree(tmp, ignore_errors=True)
+
+
+class InstallerScriptTests(unittest.TestCase):
+    def test_installer_never_uses_unreleased_code(self):
+        ps = (ROOT / "get.ps1").read_text(encoding="utf-8")
+        self.assertNotIn("refs/heads", ps)
+        self.assertTrue(ps.isascii())
+
+    def test_libraries_have_upper_bounds_and_no_build_scripts(self):
+        reqs = [ln for ln in (ROOT / "requirements.txt").read_text(encoding="ascii").splitlines() if ln and not ln.startswith("#")]
+        self.assertTrue(reqs and all("<" in ln.split("#")[0] for ln in reqs))
+        for f in ("install.ps1", "tools/package/update.ps1"):
+            self.assertIn("--only-binary :all:", (ROOT / f).read_text(encoding="utf-8-sig"))
 
 
 class ReleaseToolTests(unittest.TestCase):

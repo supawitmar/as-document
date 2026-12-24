@@ -26,17 +26,25 @@ try {
         Copy-Item -LiteralPath $ZipPath -Destination $zip
     } else {
         # Install only a RELEASED version (git tag v<version>), never unreleased work on main:
-        # read the release list from version.json on main, then download the newest version that has a tag.
+        # ask the GitHub API for the tags, or read the release list from version.json when the API is not reachable.
+        # No released version found = stop (nothing is installed from unreleased work).
         $url = ""
         try {
-            $vj = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/$Repo/$Branch/version.json" -UseBasicParsing
-            foreach ($c in @($vj.changes)) {
-                if (-not $c.version) { continue }
-                $try = "https://github.com/$Repo/archive/refs/tags/v$($c.version).zip"
-                try { Invoke-WebRequest -Uri $try -Method Head -UseBasicParsing | Out-Null; $url = $try; break } catch {}
-            }
+            $tags = @(Invoke-RestMethod -Uri "https://api.github.com/repos/$Repo/tags?per_page=100" -UseBasicParsing | ForEach-Object { $_ } |
+                      Where-Object { $_.name -match '^v\d+(\.\d+){1,3}$' } | Sort-Object { [version]$_.name.Substring(1) } -Descending)
+            if ($tags.Count) { $url = "https://github.com/$Repo/archive/refs/tags/$($tags[0].name).zip" }
         } catch {}
-        if (-not $url) { $url = "https://github.com/$Repo/archive/refs/heads/$Branch.zip" }   # no released tag yet
+        if (-not $url) {
+            try {
+                $vj = Invoke-RestMethod -Uri "https://raw.githubusercontent.com/$Repo/$Branch/version.json" -UseBasicParsing
+                foreach ($c in @($vj.changes)) {
+                    if (-not $c.version) { continue }
+                    $try = "https://github.com/$Repo/archive/refs/tags/v$($c.version).zip"
+                    try { Invoke-WebRequest -Uri $try -Method Head -UseBasicParsing | Out-Null; $url = $try; break } catch {}
+                }
+            } catch {}
+        }
+        if (-not $url) { throw "could not find a released version on GitHub" }
         Write-Host "1) Downloading $url"
         Invoke-WebRequest -Uri $url -OutFile $zip -UseBasicParsing
     }

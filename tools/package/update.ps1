@@ -415,7 +415,7 @@ if ($LASTEXITCODE -ne 0) {
 
     Warn "ยังไม่มีไลบรารี — กำลังติดตั้ง (ต้องต่ออินเทอร์เน็ต)…"
 
-    & $py -m pip install --user --upgrade --disable-pip-version-check --no-warn-script-location -q -r (Join-Path $App "requirements.txt")
+    & $py -m pip install --user --upgrade --only-binary :all: --disable-pip-version-check --no-warn-script-location -q -r (Join-Path $App "requirements.txt")
 
     & $py -c "import pymupdf, PIL" 2>$null
 

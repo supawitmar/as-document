@@ -259,9 +259,60 @@ def _sha(p: Path) -> str:
     return hashlib.sha256(p.read_bytes()).hexdigest()
 
 
+class Rollback:
+    """สำรองไฟล์ก่อนเขียนทับ/ลบ — ติดตั้งพลาดกลางทางแล้วคืนรุ่นเดิมครบทุกไฟล์ ไม่เหลือรุ่นผสม"""
+
+    def __init__(self, dest: Path):
+        self.dest, self.saved, self.created = dest, [], []
+        self.dir = Path(tempfile.mkdtemp(prefix="docrollback_"))
+
+    def keep(self, p: Path):
+        """เรียกก่อนเขียนหรือลบ p"""
+        if p.exists():
+            b = self.dir / str(len(self.saved))
+            shutil.copy2(p, b)
+            self.saved.append((p, b))
+        else:
+            self.created.append(p)
+
+    def restore(self) -> list:
+        """คืนไฟล์ทั้งหมด (ล่าสุดก่อน) — คืนรายชื่อไฟล์ที่คืนไม่ได้"""
+        failed = []
+        for p in self.created:
+            try:
+                p.unlink(missing_ok=True)
+            except OSError:
+                failed.append(p.name)
+        for p, b in reversed(self.saved):
+            try:
+                if p.exists() and _sha(p) == _sha(b):          # ยังไม่ทันถูกแก้ (เช่น ไฟล์ที่เปิดล็อกไว้)
+                    continue
+                p.parent.mkdir(parents=True, exist_ok=True)
+                shutil.copy2(b, p)
+            except OSError:
+                failed.append(p.name)
+        return failed
+
+    def close(self):
+        shutil.rmtree(self.dir, ignore_errors=True)
+
+
+def _copy(s: Path, d: Path):
+    """คัดลอกแบบสลับชื่อ และตรวจว่าได้ไฟล์ตรงกัน"""
+    tmp = d.with_name(d.name + ".updating")
+    try:
+        shutil.copy2(s, tmp)
+        if _sha(s) != _sha(tmp):
+            raise OSError(f"คัดลอก {d.name} ไม่ครบ")
+        os.replace(tmp, d)
+    finally:
+        tmp.unlink(missing_ok=True)
+
+
 def apply_tree(src: Path, dest: Path = BASE, log=print, source: str = "") -> dict:
     """คัดลอกโปรแกรมจากโฟลเดอร์ src (ที่แตกจาก ZIP) ทับโฟลเดอร์ที่ติดตั้ง dest
-    เขียนเฉพาะไฟล์ที่ต่าง · ไม่แตะไฟล์เฉพาะเครื่อง · รวม data/*.json แบบ 3 ทาง · ลบเฉพาะไฟล์ในรายการของรุ่นก่อน"""
+    เขียนเฉพาะไฟล์ที่ต่าง · ไม่แตะไฟล์เฉพาะเครื่อง · รวม data/*.json แบบ 3 ทาง · ลบเฉพาะไฟล์ในรายการของรุ่นก่อน
+    พลาดกลางทาง = คืนรุ่นเดิมทั้งหมด · version.json เขียนท้ายสุด (เครื่องดับกลางคัน = ยังเห็นเป็นรุ่นเก่า และอัปเดตซ้ำได้)"""
     src, dest = Path(src), Path(dest)
     if (dest / ".git").exists():
         raise RuntimeError(f"{dest} เป็นเครื่องพัฒนา (มี .git) — อัปเดตด้วย git pull")
@@ -271,6 +322,24 @@ def apply_tree(src: Path, dest: Path = BASE, log=print, source: str = "") -> dic
     old_manifest = set(_read_json(state / "manifest.json") or [])
     files = [p for p in src.rglob("*") if p.is_file()]
     rels = sorted(p.relative_to(src).as_posix() for p in files)
+    rels.sort(key=lambda r: r == VERSION_FILE.name)          # version.json ท้ายสุด
+    undo = Rollback(dest)
+    try:
+        res = _apply_files(src, dest, state, old_manifest, rels, undo, log, source)
+    except BaseException as e:
+        failed = undo.restore()
+        if failed:
+            raise RuntimeError(f"อัปเดตไม่สำเร็จ และคืนไฟล์เดิมไม่ครบ ({', '.join(failed[:5])}) — "
+                               "ติดตั้งใหม่ด้วยโฟลเดอร์อัปเดตหรือ ติดตั้งจาก-GitHub.bat") from e
+        if isinstance(e, Exception):
+            raise RuntimeError(f"อัปเดตไม่สำเร็จ โปรแกรมยังเป็นรุ่นเดิมและใช้งานได้ตามปกติ — ปิดโปรแกรม/ไฟล์ที่เปิดค้างแล้วลองใหม่ ({e})") from e
+        raise
+    finally:
+        undo.close()
+    return res
+
+
+def _apply_files(src: Path, dest: Path, state: Path, old_manifest: set, rels: list, undo: Rollback, log, source: str) -> dict:
     installed, merged, changed, removed = [], [], [], []
     req = dest / "requirements.txt"
     req_before = _sha(req) if req.exists() else ""
@@ -284,21 +353,26 @@ def apply_tree(src: Path, dest: Path = BASE, log=print, source: str = "") -> dic
             if new is not None and local is not None and local != new:
                 result = merge_data(local, new, base)
                 sort = isinstance(new, dict) and list(new) == sorted(new)        # คงรูปแบบไฟล์ของรุ่นใหม่
+                undo.keep(d)
                 write_json(d, result, sort_keys=sort)
                 merged.append(rel)
             elif new is not None and local is None:
-                shutil.copy2(s, d)
+                undo.keep(d)
+                _copy(s, d)
         elif not d.exists() or _sha(s) != _sha(d):
-            shutil.copy2(s, d)
+            undo.keep(d)
+            _copy(s, d)
             changed.append(rel)
         installed.append(rel)
         if _match(rel, DATA_FILES):           # เก็บฉบับของรุ่นใหม่ไว้เป็น base ของการรวมครั้งหน้า
             b = state / "base" / rel
             b.parent.mkdir(parents=True, exist_ok=True)
-            shutil.copy2(s, b)
+            undo.keep(b)
+            _copy(s, b)
     for rel in sorted(old_manifest - set(installed)):      # ไฟล์ที่รุ่นใหม่เอาออกแล้ว
         p = dest / rel
         if p.is_file() and not _match(rel, LOCAL_ONLY + DATA_FILES):
+            undo.keep(p)
             p.unlink()
             removed.append(rel)
             for parent in p.parents:                       # โฟลเดอร์ที่ว่างลงเพราะไฟล์ถูกเอาออก
@@ -306,14 +380,15 @@ def apply_tree(src: Path, dest: Path = BASE, log=print, source: str = "") -> dic
                     break
                 parent.rmdir()
     state.mkdir(exist_ok=True)
-    (state / "manifest.json").write_text(json.dumps(installed, ensure_ascii=False, indent=0), encoding="utf-8")
+    undo.keep(state / "manifest.json")
+    write_json(state / "manifest.json", sorted(installed), indent=0)
     v = read_version(dest / VERSION_FILE.name)
     (state / "installed.json").write_text(json.dumps(
         {"version": v["version"], "build": v["build"], "tag": tag_of(v["version"]), "source": source or str(src),
          "installed_at": dt.datetime.now().isoformat(timespec="seconds")}, ensure_ascii=False, indent=2), encoding="utf-8")
     pip = ""
     if req.exists() and _sha(req) != req_before:
-        r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--upgrade", "--disable-pip-version-check",
+        r = subprocess.run([sys.executable, "-m", "pip", "install", "--user", "--upgrade", "--only-binary", ":all:", "--disable-pip-version-check",
                             "--no-warn-script-location",
                             "-q", "-r", str(req)], capture_output=True, text=True, **NO_WINDOW)
         pip = "" if r.returncode == 0 else (r.stderr or r.stdout).strip()[-300:]
@@ -337,6 +412,8 @@ def fetch(workdir: Path, zip_path: Path = None, log=print) -> Path:
         log(f"กำลังดาวน์โหลด version {expect}…")
         z.write_bytes(_fetch(zip_url(expect), 120))
     with zipfile.ZipFile(z) as zf:
+        if zf.testzip():
+            raise RuntimeError("ไฟล์อัปเดตเสียหาย — ลองดาวน์โหลดใหม่")
         zf.extractall(workdir / "x")
     roots = [p for p in (workdir / "x").iterdir() if p.is_dir()]
     if len(roots) != 1 or not (roots[0] / "app.py").exists() or not (roots[0] / "core" / "update.py").exists():
@@ -354,7 +431,8 @@ def install_with_new(tree: Path, dest: Path = BASE, source: str = "") -> dict:
                         "--source", source, "--json"], cwd=str(tree), capture_output=True, text=True, encoding="utf-8", **NO_WINDOW)
     line = next((ln for ln in reversed(r.stdout.splitlines()) if ln.startswith("{")), "")
     if r.returncode or not line:
-        raise RuntimeError((r.stderr or r.stdout).strip()[-400:] or "ตัวอัปเดตของรุ่นใหม่ทำงานไม่สำเร็จ")
+        last = ((r.stderr or r.stdout).strip().splitlines() or [""])[-1]          # บรรทัดสุดท้าย = สาเหตุ ไม่ใช่ traceback
+        raise RuntimeError(last.removeprefix("RuntimeError: ")[-400:] or "ตัวอัปเดตของรุ่นใหม่ทำงานไม่สำเร็จ")
     return json.loads(line)
 
 
