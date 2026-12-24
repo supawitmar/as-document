@@ -12,6 +12,7 @@ from unittest import mock
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
+from core.doctype import FIX_NOTE  # noqa: E402
 from core.store import JsonFile  # noqa: E402
 from doctypes.bt31 import eform, export, letter  # noqa: E402
 from doctypes.bt31.letter import Letter, thai_left_note  # noqa: E402
@@ -77,7 +78,7 @@ class Checker(unittest.TestCase):
         n = thai_left_note(en_letter(header={"ref": "Ref.No.78.02 /", "to": "Dear สมปอง ทดสอบ"}))  # allow-name
         self.assertEqual(len(n), 1)
         self.assertIn("ชื่อผู้รับ (Dear) “สมปอง ทดสอบ”", n[0])  # allow-name
-        self.assertTrue(n[0].startswith("หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย: "))
+        self.assertTrue(n[0].startswith(FIX_NOTE + "หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย: "))
         self.assertTrue(n[0].endswith("— แก้ในระบบแล้ว export ใหม่ หรือแก้ในไฟล์ Word"))
 
     def test_place_keeps_numbers_between_thai_words(self):
@@ -125,7 +126,7 @@ class ExportPath(Sandbox):
         return export.convert([f], outdir=self.tmp, log=lambda *a: None, **kw)[0]["notes"]
 
     def thai_notes(self, notes):
-        return [n for n in notes if n.startswith("หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย")]
+        return [n for n in notes if n.startswith(FIX_NOTE + "หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย")]
 
     def test_dear_and_place(self):
         notes = self.thai_notes(self.run_export(en_export("สมปอง ทดสอบ", "ห้อง 101 คณะตัวอย่าง")))  # allow-name

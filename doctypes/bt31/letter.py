@@ -8,6 +8,7 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 from core import BASE
+from core.doctype import FIX_NOTE
 from core.store import JsonFile
 from core.text import NB, THAI, clean, safe_stem
 
@@ -293,14 +294,14 @@ def thai_fields(L: Letter) -> list:
 
 
 def thai_left_note(L: Letter, fix: str = FIX_EXPORT) -> list:
-    """หนังสือภาษาอังกฤษที่ยังมีข้อความภาษาไทย -> [หมายเหตุเดียว บอกช่องและข้อความ] · ไม่ใช่ภาษาอังกฤษ/ไม่มีไทย = []
+    """หนังสือภาษาอังกฤษที่ยังมีข้อความภาษาไทย -> [หมายเหตุเดียว (นำหน้า FIX_NOTE) บอกช่องและข้อความ] · ไม่ใช่ภาษาอังกฤษ/ไม่มีไทย = []
     เรียกหลังปรับข้อความครบแล้ว (normalize, use_signer, use_attachment) เพื่อตรวจเฉพาะที่พิมพ์จริง"""
     if L.lang != "en":
         return []
     found = thai_fields(L)
     if not found:
         return []
-    return ["หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย: " + ", ".join(f"{name} “{text}”" for name, text in found)
+    return [FIX_NOTE + "หนังสือภาษาอังกฤษยังมีข้อความภาษาไทย: " + ", ".join(f"{name} “{text}”" for name, text in found)
             + f" — {fix}"]
 
 

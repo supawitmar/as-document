@@ -13,6 +13,7 @@ import sys
 from pathlib import Path
 
 from core import BASE
+from core.doctype import FIX_NOTE
 from core.store import JsonFile
 from core.text import NB, THAI, clean
 
@@ -442,12 +443,12 @@ def build_letters_en(d: dict, kinds: list, en: dict, today=None, signer="") -> t
 
 def thai_notes(letters: list) -> list:
     """หมายเหตุข้อความไทยในหนังสือภาษาอังกฤษ — หนังสือเชิญ/ขออนุมัติใช้ตารางเดียวกัน ข้อความเหมือนกันแสดงครั้งเดียว
-    ต่างกันระบุชื่อหนังสือนำหน้า"""
+    ต่างกันระบุชื่อหนังสือนำหน้า (หลัง FIX_NOTE ซึ่งอยู่หน้าสุดเสมอ)"""
     found = [(L, thai_left_note(L, FIX_EFORM)) for _, L in letters]
     found = [(L, n[0]) for L, n in found if n]
     if len({n for _, n in found}) <= 1:
         return [n for _, n in found[:1]]
-    return [f"{kind_name(L)}: {n}" for L, n in found]
+    return [f"{FIX_NOTE}{kind_name(L)}: {n.removeprefix(FIX_NOTE)}" for L, n in found]
 
 
 # ---------- ใช้จากโปรแกรม ----------

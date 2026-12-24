@@ -10,6 +10,7 @@ import re
 import sys
 from pathlib import Path
 
+from core.doctype import FIX_NOTE
 from core.text import NB, THAI, clean, is_word_saved, paragraphs, read_source, to_lines
 
 from .layout import render_letters
@@ -307,7 +308,7 @@ def convert(files: list, outdir=None, pdf=False, keep_doc=False, log=print, info
             use_attachment(L)
         notes += thai_left_note(L)              # หลังปรับครบแล้ว: ตรวจเฉพาะข้อความที่พิมพ์จริง
         if clean(re.sub(r"^(?:เรียน|Dear)", "", L.header.get("to", ""))) in ("", "-"):
-            notes.append("ไฟล์ต้นฉบับไม่มีชื่อผู้รับ (บรรทัด เรียน/Dear ว่าง) — กรอกในระบบแล้ว export ใหม่ หรือแก้ในไฟล์ Word")
+            notes.append(FIX_NOTE + "ไฟล์ต้นฉบับไม่มีชื่อผู้รับ (บรรทัด เรียน/Dear ว่าง) — กรอกในระบบแล้ว export ใหม่ หรือแก้ในไฟล์ Word")
         od = Path(outdir) if outdir else f.parent
         entries.append(dict(src=f, letter=L, outdir=od, stem=output_stem(L), notes=notes, attach=list(attach_files)))
     return results + render_letters(entries, pdf=pdf, keep_doc=keep_doc, log=log, fmt=fmt)

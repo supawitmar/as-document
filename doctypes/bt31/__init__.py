@@ -12,7 +12,7 @@
 import zipfile
 from pathlib import Path
 
-from core.doctype import DocType
+from core.doctype import FIX_NOTE, DocType
 
 from . import eform, export, wordfile
 from .letter import load_courses, save_courses, learn_course, short_label, signer_name, th_signers
@@ -158,7 +158,7 @@ class Bt31(DocType):
         schedule = [j for j in jobs if self.is_schedule(j.path)] if attach else []
         files = [j.path for j in schedule]
         jobs = [j for j in jobs if not self.is_schedule(j.path)]
-        no_file = ["ยังไม่ได้แนบไฟล์ตารางสอน — หนังสือระบุ “รายละเอียดตามเอกสารแนบ” แต่ไม่มีเอกสารแนบ"] \
+        no_file = [FIX_NOTE + "ยังไม่ได้แนบไฟล์ตารางสอน — หนังสือระบุ “รายละเอียดตามเอกสารแนบ” แต่ไม่มีเอกสารแนบ"] \
             if attach and not files else []
         # เลือก PDF = ได้ไฟล์ PDF อย่างเดียว / Word = .docx อย่างเดียว / "both" = Word + PDF (และตอนดูตัวอย่าง)
         fmt = "both" if pdf == "both" else "pdf" if pdf else "docx"

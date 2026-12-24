@@ -10,6 +10,7 @@ import zipfile
 from pathlib import Path
 
 from core import render
+from core.doctype import FIX_NOTE
 from core.text import clean
 from core.wordhtml import esc, font_css, label_table, lines_html, signature_block, wrap_document
 
@@ -235,7 +236,7 @@ def render_letters(entries: list, pdf=False, keep_doc=False, log=print, fmt=None
     for i, r in enumerate(results):
         n = pages(i)
         if n > 1:
-            r["notes"].append(f"หนังสือยาวเกิน 1 หน้า ({n} หน้า) แม้ลดบรรทัดว่างท้ายแล้ว — แก้ข้อความในไฟล์ Word "
+            r["notes"].append(f"{FIX_NOTE}หนังสือยาวเกิน 1 หน้า ({n} หน้า) แม้ลดบรรทัดว่างท้ายแล้ว — แก้ข้อความในไฟล์ Word "
                               "แล้วสร้าง PDF ใหม่")
             log(f"!! {Path(r['src']).name}: ยาวเกิน 1 หน้า ({n} หน้า)")
     return results
