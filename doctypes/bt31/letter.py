@@ -224,7 +224,7 @@ def th_signer(signer_id: str = "") -> list:
 
 
 def no_en_note(c: dict, then: str) -> str:
-    return f"ผู้ลงนามที่เลือก “{signer_name(c['lines'])}” ไม่มีชื่อภาษาอังกฤษใน signers.json — {then}"
+    return f"{FIX_NOTE}ผู้ลงนามที่เลือก “{signer_name(c['lines'])}” ไม่มีชื่อภาษาอังกฤษใน signers.json — {then}"
 
 
 def en_signer(signer_id: str = "") -> tuple:

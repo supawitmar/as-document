@@ -208,7 +208,7 @@ def normalize(L: Letter, courses: dict, inform_supervisor: bool = True) -> list:
             if code in courses:
                 name = courses[code]
             else:
-                notes.append(f"ไม่พบชื่อวิชาภาษาอังกฤษของ {code} (ใช้ชื่อภาษาไทย) — "
+                notes.append(f"{FIX_NOTE}ไม่พบชื่อวิชาภาษาอังกฤษของ {code} (ใช้ชื่อภาษาไทย) — "
                              f"แปลงหนังสือเชิญของวิชานี้ก่อน หรือเพิ่มใน courses.json")
         L.rows[i] = ("วิชา", f"{code} {name}".strip())
         # ข้อความ "...ในการสอนวิชา" ซ้ำกับหัวตาราง "วิชา :" จึงตัดออก

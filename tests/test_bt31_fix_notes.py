@@ -102,5 +102,30 @@ class EformFilter(base.Sandbox):
         self.assertFalse(any("PLACE" in n for n in attach["notes"]))
 
 
+class CourseAndSigner(base.Sandbox):
+    """ชื่อวิชาภาษาอังกฤษไม่พบ (หนังสือไทยใช้ชื่อไทย) / ผู้ลงนามที่เลือกไม่มีชื่ออังกฤษ = ต้องแก้"""
+    def test_thai_course_name_not_found(self):
+        from doctypes.bt31.letter import Letter
+        L = Letter(lang="th", rows=[("TEST599", "วิชาสมมติไม่มีชื่ออังกฤษ")])
+        notes = export.normalize(L, {})
+        self.assertEqual(notes, [FIX_NOTE + "ไม่พบชื่อวิชาภาษาอังกฤษของ TEST599 (ใช้ชื่อภาษาไทย) — "
+                                 "แปลงหนังสือเชิญของวิชานี้ก่อน หรือเพิ่มใน courses.json"])
+        self.assertEqual(export.normalize(Letter(lang="th", rows=[("TEST599", "วิชาสมมติ")]), {"TEST599": "SAMPLE"}), [])
+
+    def test_signer_without_english(self):
+        import json
+        from doctypes.bt31 import letter
+        from doctypes.bt31.letter import Letter
+        data = {**base.SIGNERS, "th": ["(อาจารย์ สมมติ ไม่มีอังกฤษ)", "ตำแหน่งสมมติ"]}  # allow-name
+        (self.tmp / "signers.json").write_text(json.dumps(data, ensure_ascii=False), encoding="utf-8")
+        notes = letter.use_signer(Letter(lang="en", signature=["Sincerely yours", "(Dr. File Signer)"]), "th-local")
+        self.assertEqual(len(notes), 1)
+        self.assertTrue(notes[0].startswith(FIX_NOTE + "ผู้ลงนามที่เลือก “"))
+        self.assertTrue(notes[0].endswith("หนังสือภาษาอังกฤษคงผู้ลงนามตามไฟล์"))
+        _, notes, _ = letter.en_signer("th-local")
+        self.assertTrue(notes[0].startswith(FIX_NOTE + "ผู้ลงนามที่เลือก “"))
+        self.assertEqual(notes[0].count(FIX_NOTE), 1)
+
+
 if __name__ == "__main__":
     unittest.main()
