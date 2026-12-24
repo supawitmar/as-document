@@ -8,6 +8,7 @@
     ไฟล์ชื่อเดียวกันในปลายทางถูกเขียนทับ (ฉบับปรับปรุง) — ยกเว้นไฟล์เดิมเปิดค้างอยู่ จะได้ชื่อใหม่ (2) … แทน
     ทุกงานที่ใช้ 'build' กันการตัดบรรทัดกลางคำ/ชื่อ/ตัวเลขกับหน่วยให้เอง (core/wordbreak.py) — 'nobreak': False = ปิด
     หรือแทน 'build' ด้วย 'source': ไฟล์ Word ที่จัดรูปแบบแล้ว (.docx) — เปิดแล้วบันทึกตามต้นฉบับ ไม่สร้างใหม่
+    (ตรวจก่อนด้วย core/docxsafe.py: ไฟล์ที่ดึงข้อมูลจากภายนอกไม่ส่งให้ Word)
 เอกสารแนบต่อท้ายเฉพาะไฟล์ .pdf (หน้าจริงของ PDF) — ไฟล์ .docx เป็นหนังสืออย่างเดียว
 ทุกงานในรอบเดียวแปลงใน Word ตัวเดียว (assets/to_docx.ps1); path ชั่วคราวเป็น ASCII เพราะส่งผ่าน PowerShell/COM
 """
@@ -19,6 +20,7 @@ import urllib.request
 from pathlib import Path
 
 from core import ASSETS, NO_WINDOW, wordbreak
+from core.docxsafe import UnsafeDocx, safe_copy
 
 LOGO_URL = "https://graduate.mahidol.ac.th/prof/admin/pic/logo_mu1.jpg"
 LOGO_FILE = ASSETS / "logo_mu1.jpg"
@@ -112,10 +114,13 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
     for n, e in enumerate(entries):
         od, stem = Path(e["outdir"]), e["stem"]
         od.mkdir(parents=True, exist_ok=True)
-        nobreak = []
+        nobreak, unsafe = [], ""
         if e.get("source"):                     # ไฟล์ Word ที่มีอยู่แล้ว: คัดลอกไปที่ path ภาษาอังกฤษ แล้วให้ Word เปิด
-            tmp_html = tmp / f"doc{n}{Path(e['source']).suffix.lower()}"
-            shutil.copy2(e["source"], tmp_html)
+            tmp_html = tmp / f"doc{n}.docx"
+            try:
+                safe_copy(Path(e["source"]), tmp_html)
+            except UnsafeDocx as err:
+                unsafe = str(err)
         else:
             tmp_html = tmp / f"doc{n}.htm"
             page = e["build"](logo)
@@ -128,7 +133,7 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
         if fmt != "docx":
             job["pdf"] = str(tmp / f"doc{n}.pdf")
         attach = [Path(a) for a in e.get("attach") or [] if Path(a).exists()]
-        res = dict(src=e["src"], kind=e["kind"], docx=None, pdf=None, doc=None, notes=e["notes"], error="")
+        res = dict(src=e["src"], kind=e["kind"], docx=None, pdf=None, doc=None, notes=e["notes"], error=unsafe)
         if keep_doc and not e.get("source"):
             doc_tmp = tmp / f"doc{n}_keep.doc"
             doc_tmp.write_text(e["build"](LOGO_URL), encoding="utf-8")
@@ -138,7 +143,8 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
 
     log("กำลังแปลงด้วย Microsoft Word ...")
     try:
-        status = word_convert([j for j, *_ in jobs])
+        todo = [j for j, _, _, res, _ in jobs if not res["error"]]
+        status = word_convert(todo) if todo else {}
     except RuntimeError as e:
         log(f"!! แปลงเป็น .docx ไม่สำเร็จ ({e}) — บันทึกเป็น .doc แทน")
         status = None
@@ -146,6 +152,10 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
     results = []
     for job, od, stem, res, attach in jobs:
         name = Path(res["src"]).name
+        if res["error"]:                         # ไม่ได้ส่งให้ Word (ไฟล์ไม่ปลอดภัย)
+            log(f"!! {name}: {res['error']}")
+            results.append(res)
+            continue
         err = "Word ไม่ทำงาน" if status is None else status.get(job["in"], "ไม่ทราบสาเหตุ")
         if err and job["in"].endswith((".docx", ".doc")):      # ไฟล์ Word ต้นฉบับ: ไม่มีอะไรให้บันทึกแทน
             res.update(error=f"แปลงด้วย Word ไม่สำเร็จ: {err}")

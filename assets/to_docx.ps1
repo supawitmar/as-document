@@ -191,6 +191,7 @@ $word = New-Object -ComObject Word.Application
 $word.Visible = $false
 $word.DisplayAlerts = 0
 try {
+    $word.AutomationSecurity = 3                                 # msoAutomationSecurityForceDisable: never run macros (default under automation is Low)
     foreach ($job in $list) {
         $doc = $null
         try {

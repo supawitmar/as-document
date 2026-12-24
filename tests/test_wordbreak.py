@@ -4,6 +4,7 @@ import json
 import sys
 import tempfile
 import unittest
+import zipfile
 from pathlib import Path
 from unittest import mock
 
@@ -103,7 +104,8 @@ class RenderTests(unittest.TestCase):
         self.assertEqual(self.jobs(lambda d: {"build": lambda logo: TH, "nobreak": False})[0]["units"], [])
 
         def source(d):
-            (d / "s.docx").write_bytes(b"x")
+            with zipfile.ZipFile(d / "s.docx", "w") as z:
+                z.writestr("word/document.xml", "<document/>")
             return {"source": d / "s.docx"}
         self.assertEqual(self.jobs(source)[0]["units"], [])
 
