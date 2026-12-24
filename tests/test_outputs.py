@@ -292,6 +292,14 @@ class HubTests(TempCase):
         self.assertEqual(self.req("POST", "/api/upload_raw?doctype=zz_files_test&name=a.txt", None, Content_Length=str(3 * 1048576))[0], 413)
         self.assertEqual(self.req("POST", "/api/ping", None, Content_Length="abc")[0], 413)
 
+    def test_refusal_reason_arrives_even_when_body_is_sent(self):
+        """ปฏิเสธโดยไม่อ่านข้อมูลที่ส่งมา = Windows ตัดสาย ปลายทางไม่ได้คำตอบ"""
+        for _ in range(8):
+            s, _r, b = self.req("POST", "/api/ping", b"x" * (6 * 1048576))
+            self.assertEqual(s, 413)
+            self.assertIn("ใหญ่เกินกำหนด", json.loads(b)["error"])
+            self.assertEqual(self.req("POST", "/api/ping", b"x" * 200000, Origin="null")[0], 403)
+
     def test_second_start_hands_files_to_running_window(self):
         f = self.dir / "drop.txt"
         f.write_text("x", encoding="utf-8")

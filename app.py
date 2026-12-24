@@ -13,6 +13,7 @@ import json
 import os
 import secrets
 import shutil
+import socket
 import subprocess
 import sys
 import tempfile
@@ -508,6 +509,23 @@ class Handler(BaseHTTPRequestHandler):
     def _json(self, obj, code=200):
         self._send(code, json.dumps(obj, ensure_ascii=False).encode("utf-8"))
 
+    def _refuse(self, error: str, code: int):
+        """ปฏิเสธ POST: ตอบก่อน แล้วอ่านข้อมูลที่ค้างทิ้ง (ไม่เกิน 32 MB / 5 วินาที)
+        ปิดสายทั้งที่ยังมีข้อมูลค้าง Windows จะตัดสายทันที หน้าจอจึงไม่ได้ข้อความบอกสาเหตุ"""
+        self.close_connection = True
+        self._json({"error": error}, code)
+        try:
+            self.connection.shutdown(socket.SHUT_WR)
+            self.connection.settimeout(1)
+            left, end = 32 * 1048576, time.monotonic() + 5
+            while left > 0 and time.monotonic() < end:
+                chunk = self.rfile.read1(65536)
+                if not chunk:
+                    break
+                left -= len(chunk)
+        except OSError:
+            pass
+
     def _authorized(self, query) -> bool:
         return secrets.compare_digest(self.headers.get("X-Token") or query.get("token", [""])[0], TOKEN)
 
@@ -546,18 +564,17 @@ class Handler(BaseHTTPRequestHandler):
 
     def do_POST(self):
         if not self._local():
-            return self._json({"error": "forbidden"}, 403)
+            return self._refuse("forbidden", 403)
         url = urlparse(self.path)
         q = parse_qs(url.query)
         if not self._authorized(q):
-            return self._json({"error": "forbidden"}, 403)
+            return self._refuse("forbidden", 403)
         last_ping[0] = time.time()
         upload = url.path in ("/api/upload_raw", "/api/form/prefill_raw")
         try:
             n = self._length(upload_limit(q.get("doctype", [""])[0]) if upload else MAX_JSON)
         except ValueError as e:
-            self.close_connection = True
-            return self._json({"error": str(e)}, 413)
+            return self._refuse(str(e), 413)
         if upload:                                       # ไฟล์ที่ลากมาวาง: รับเป็นไบต์ตรง ๆ (ไฟล์ใหญ่ไม่กินหน่วยความจำ)
             try:
                 if url.path == "/api/form/prefill_raw":          # วางไฟล์บนฟอร์ม -> เติมช่องให้อัตโนมัติ (ไม่เพิ่มเป็นรายการ)
