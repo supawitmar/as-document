@@ -114,6 +114,8 @@ class FitOnePage(unittest.TestCase):
         en = letter("approve", lang="en")
         by_src = {r["src"]: r["html"] for r in res}
         self.assertEqual(by_src["en"], layout.build_html(en, "logo.jpg", 2))
+        self.assertIn("margin:72.0pt 72.0pt 0cm 72.0pt;", by_src["en"])              # ย้อนกลับขั้น 2 = ขอบล่าง 0 ตามเดิม
+        self.assertIn("margin:72.0pt 72.0pt 20.0pt 72.0pt;", by_src["en_four"])
         self.assertEqual(by_src["en_four"], layout.build_html(en, "logo.jpg", 4))
         self.assertEqual([len(paragraphs(r["html"])) for r in res[:3]], [full, full - 1, full - 2])
         overflow = {r["src"] for r in res if any("ยาวเกิน 1 หน้า" in n for n in r["notes"])}

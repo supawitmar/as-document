@@ -3,6 +3,7 @@
 import re
 import sys
 import unittest
+from unittest import mock
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parent.parent
@@ -160,7 +161,7 @@ class HeadGap(unittest.TestCase):
         self.assertEqual(p3.count("<br>"), 3)
         self.assertRegex(p3, r"'><br>\n&nbsp;")                                 # เหลือบรรทัดว่างเดียวก่อนปิดท้าย
         self.assertNotRegex(p3, r"<br>\n<br>\n&nbsp;{13}We would")
-        self.assertEqual(self.en(3, kind="invite"), self.en(2, kind="invite"))    # invite มี 1 บรรทัดอยู่แล้ว
+        self.assertEqual(layout.tight_margin(self.en(2, kind="invite")), self.en(3, kind="invite"))  # invite มี 1 บรรทัดอยู่แล้ว ต่างแค่ขอบล่าง
 
     def test_fit4_blank_lines_become_6pt(self):
         html = self.en(4)
@@ -191,6 +192,45 @@ class HeadGap(unittest.TestCase):
         html = self.en(4, closing=[])
         self.assertIn("margin-top:12.0pt", next(p for p in self.paras(html) if "Sincerely yours" in p))
         self.assertEqual(self.closing_paras(html), [])
+
+
+class TightBottomMargin(unittest.TestCase):
+    """ขั้น 3–4 ของหนังสืออังกฤษ: ขอบล่างของหน้า 20pt เฉพาะฉบับนั้น (word_head ตั้ง 0) — ขั้น 0–2 และหนังสือไทยคง 0"""
+    MARGIN = re.compile(r"@page WordSection1\s*\{[^}]*?margin:72\.0pt 72\.0pt (\S+) 72\.0pt;")
+
+    def bottom(self, html):
+        found = self.MARGIN.findall(html)
+        self.assertEqual(len(found), 1)
+        return found[0]
+
+    def en(self, fit):
+        return build_html(Letter(kind="approve", lang="en", header={"to": "Dear Dean of Sample"}, body=["We request."],
+                                 rows=EN_ROWS, closing=["We would appreciate your approval."], signature=EN_SIGN),
+                          "logo.jpg", fit)
+
+    def test_word_head_margin_found(self):
+        # ถ้า assets/word_head.html เปลี่ยนจนหาข้อความขอบไม่พบ เทสต์นี้ต้องล้ม (โปรแกรมจะปิดขั้น 3–4 แทนการบีบโดยไม่มีขอบกัน)
+        self.assertTrue(layout.tight_margin_ok(), "หาขอบ @page WordSection1 'margin:72.0pt 72.0pt 0cm 72.0pt;' ใน word_head ไม่พบ")
+        self.assertEqual(layout.EN_TIGHT_BOTTOM, 20)
+
+    def test_only_steps_3_and_4(self):
+        self.assertEqual([self.bottom(self.en(f)) for f in range(5)], ["0cm", "0cm", "0cm", "20.0pt", "20.0pt"])
+        th = Letter(kind="approve", lang="th", header={"to": "เรียน อาจารย์ ทดสอบ"}, rows=[("วิชา", "TEST501 SAMPLE")],
+                    closing=["จึงเรียนมาเพื่อโปรดทราบ"], signature=["ขอแสดงความนับถือ", "(อาจารย์ สมมติ ลงนาม)"])  # allow-name
+        self.assertEqual({self.bottom(build_html(th, "logo.jpg", f)) for f in range(5)}, {"0cm"})
+
+    def test_margin_change_touches_nothing_else(self):
+        three = self.en(3)
+        self.assertEqual(layout.tight_margin(three), three)                           # แทนครั้งเดียว ไม่ซ้อน
+        self.assertEqual(three.replace("20.0pt 72.0pt;", "0cm 72.0pt;", 1),
+                         re.sub(r"(@page WordSection1\s*\{[^}]*?margin:72\.0pt 72\.0pt )20\.0pt", r"\g<1>0cm", three))
+
+    def test_head_changed_disables_steps_3_4(self):
+        self.assertFalse(layout.tight_margin_ok("@page WordSection1 {size:595.3pt 841.9pt; margin:1in;}"))
+        L = Letter(kind="approve", lang="en")
+        with mock.patch.object(layout, "tight_margin_ok", lambda head=None: False):
+            self.assertEqual(layout.fit_steps(L), layout.EN_KEEP_FIT)
+        self.assertEqual(layout.fit_steps(L), layout.EN_FIT_STEPS)
 
 
 if __name__ == "__main__":

@@ -12,7 +12,7 @@ from pathlib import Path
 from core import render
 from core.doctype import FIX_NOTE
 from core.text import clean
-from core.wordhtml import esc, font_css, label_table, lines_html, signature_block, wrap_document
+from core.wordhtml import PAGE_HEAD, esc, font_css, label_table, lines_html, signature_block, wrap_document
 
 from .letter import Letter, kind_name
 
@@ -71,6 +71,20 @@ EN_SIGN_GAP = 12
 EN_FIT_STEPS = 4
 EN_KEEP_FIT = 2
 EN_SECTION_GAP = 6
+#   ขั้น 3–4 ตั้งขอบล่างของหน้าเฉพาะเอกสารฉบับนั้นเป็น EN_TIGHT_BOTTOM pt (word_head ตั้ง 0) — กันบรรทัดลายเซ็นลงชิดขอบกระดาษ
+#   จนเครื่องพิมพ์ตัด (ขั้น 4 เคยลงถึง 832.8pt จาก 841.9) Word นับเป็น 2 หน้าเองเมื่อเนื้อหาเกิน จึงใช้การนับหน้าเดิมได้
+#   ถ้าหาข้อความขอบใน word_head ไม่พบ (head เปลี่ยน) ไม่ใช้ขั้น 3–4 เลย (ไม่บีบโดยไม่มีขอบกัน) — เทสต์แจ้ง
+EN_TIGHT_BOTTOM = 20
+PAGE_MARGIN = re.compile(r"(@page WordSection1\s*\{[^}]*?margin:72\.0pt 72\.0pt )0cm( 72\.0pt;)")
+
+
+def tight_margin_ok(head: str = None) -> bool:
+    return len(PAGE_MARGIN.findall(head if head is not None else PAGE_HEAD.read_text(encoding="utf-8"))) == 1
+
+
+def tight_margin(html: str) -> str:
+    """ขอบล่างของหน้า 0 -> EN_TIGHT_BOTTOM pt (เฉพาะ @page WordSection1)"""
+    return PAGE_MARGIN.sub(rf"\g<1>{EN_TIGHT_BOTTOM}.0pt\g<2>", html, count=1)
 
 
 def para(content: str, align: str = "", line_height=True, justify="", space_after=False, style="") -> str:
@@ -156,7 +170,7 @@ def build_html_en(L: Letter, logo_src: str, fit: int = 0) -> str:
         out.append(para_en(lines_html([""] + L.contact)))
     for mb in prof["tail"] if fit < 1 else ():
         out.append(para_en("&nbsp;", margin_bottom=mb))
-    return wrap_document(out)
+    return tight_margin(wrap_document(out)) if fit >= 3 else wrap_document(out)
 
 
 def contact_lines(L: Letter) -> list:
@@ -166,7 +180,7 @@ def contact_lines(L: Letter) -> list:
 def fit_steps(L: Letter) -> int:
     """จำนวนขั้นที่ลดย่อหน้าว่างได้ (หนังสือที่ไม่มีย่อหน้าว่างท้าย = 0)"""
     if L.lang == "en":
-        return EN_FIT_STEPS
+        return EN_FIT_STEPS if tight_margin_ok() else EN_KEEP_FIT
     prof = DOC_TYPES[L.kind]
     return max([0] + [n for n, drops in FIT_DROPS.items() if prof[drops[-1]]]) if L.lang == "th" else 0
 
