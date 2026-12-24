@@ -14,7 +14,7 @@ from core.doctype import FIX_NOTE
 from core.text import clean
 from core.wordhtml import PAGE_HEAD, esc, font_css, label_table, lines_html, signature_block, wrap_document
 
-from .letter import Letter, kind_name
+from .letter import Letter, attachment_helps, kind_name
 
 # ---------- รูปแบบตามไฟล์ตัวอย่าง ----------
 FONT = font_css("TH Sarabun New", 16)
@@ -243,6 +243,13 @@ def letter_pages(res: dict, attach=()) -> int:
     return 0
 
 
+def overflow_note(L: Letter, n: int) -> str:
+    """หมายเหตุหนังสือที่ยังเกิน 1 หน้า: ติ๊กสอนหลายรายการแล้วจะย่อแถวได้ -> แนะนำแนบตารางสอน · ไม่ช่วย -> ให้แก้ในไฟล์ Word"""
+    if attachment_helps(L):
+        return f"{FIX_NOTE}หนังสือยาวเกิน 1 หน้า ({n} หน้า) — ถ้าสอนหลายครั้ง ให้ติ๊ก “สอนมากกว่า 1 รายการ” แล้วแนบตารางสอน"
+    return f"{FIX_NOTE}หนังสือยาวเกิน 1 หน้า ({n} หน้า) แม้ลดบรรทัดว่างท้ายแล้ว — แก้ข้อความในไฟล์ Word แล้วสร้าง PDF ใหม่"
+
+
 def render_letters(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> list:
     """สร้างไฟล์จาก Letter ที่จัดรูปแบบแล้ว
     entries: [{'src': Path, 'letter': Letter, 'outdir': Path, 'stem': str, 'notes': [...]}]
@@ -282,7 +289,6 @@ def render_letters(entries: list, pdf=False, keep_doc=False, log=print, fmt=None
     for i, r in enumerate(results):
         n = pages(i)
         if n > 1:
-            r["notes"].append(f"{FIX_NOTE}หนังสือยาวเกิน 1 หน้า ({n} หน้า) แม้ลดบรรทัดว่างท้ายแล้ว — แก้ข้อความในไฟล์ Word "
-                              "แล้วสร้าง PDF ใหม่")
+            r["notes"].append(overflow_note(entries[i]["letter"], n))
             log(f"!! {Path(r['src']).name}: ยาวเกิน 1 หน้า ({n} หน้า)")
     return results

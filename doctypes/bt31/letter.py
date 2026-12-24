@@ -4,7 +4,7 @@
 (แก้ตัวพิมพ์/เวลา, ชื่อวิชาภาษาอังกฤษ, ชื่อไฟล์ผลลัพธ์)
 """
 import re
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from core import BASE
@@ -157,6 +157,14 @@ def use_attachment(L: Letter):
             seen.add(label)
             rows.append((label, text))
     L.rows = rows
+
+
+def attachment_helps(L: Letter) -> bool:
+    """ติ๊ก “สอนมากกว่า 1 รายการ” จะเปลี่ยนแถวของหนังสือฉบับนี้ไหม
+    False = ใช้ “รายละเอียดตามเอกสารแนบ” อยู่แล้ว หรือไม่มีแถวหัวข้อ/วันที่/เวลา/สถานที่ให้ย่อ (ดูจากตัว Letter จึงใช้ได้ทั้ง Export และ e-Form)"""
+    trial = replace(L, rows=list(L.rows))
+    use_attachment(trial)
+    return trial.rows != L.rows
 
 
 def learn_course(L: Letter, courses: dict):

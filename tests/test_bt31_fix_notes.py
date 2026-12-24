@@ -1,6 +1,6 @@
 # -*- coding: utf-8 -*-
 """บฑ.31: หมายเหตุที่ต้องแก้ก่อนส่งหนังสือขึ้นต้นด้วย FIX_NOTE ("ต้องแก้: ") — หน้าจอแสดงเด่นและนับให้
-4 เรื่อง: ข้อความไทยในหนังสืออังกฤษ, ยาวเกิน 1 หน้า, ไม่มีชื่อผู้รับ, ยังไม่ได้แนบตารางสอน · หมายเหตุอื่นไม่มีคำนี้
+4 เรื่อง: ข้อความไทยในหนังสืออังกฤษ, ยาวเกิน 1 หน้า (แนะนำแนบตารางสอนเมื่อช่วยได้), ไม่มีชื่อผู้รับ, ยังไม่ได้แนบตารางสอน · หมายเหตุอื่นไม่มีคำนี้
 ชื่อทั้งหมดเป็นชื่อสมมติ"""
 import sys
 import unittest
@@ -13,7 +13,7 @@ sys.path.insert(0, str(ROOT))
 
 from core.doctype import FIX_NOTE, Job  # noqa: E402
 from doctypes.bt31 import ATTACHMENT, DOCTYPE, eform, export, layout  # noqa: E402
-from doctypes.bt31.letter import thai_left_note  # noqa: E402
+from doctypes.bt31.letter import ATTACHMENT_TEXT, attachment_helps, thai_left_note, use_attachment  # noqa: E402
 import test_bt31_thai_en as base  # noqa: E402  (ไม่ import คลาสเทสต์ตรง ๆ เพื่อไม่ให้รันซ้ำ)
 from test_bt31_thai_en import en_export, en_letter  # noqa: E402
 
@@ -57,6 +57,70 @@ class Overflow(unittest.TestCase):
         for r in res:
             self.assertEqual(len(fixes(r["notes"])), 1)
             self.assertTrue(r["notes"][-1].startswith(FIX_NOTE + "หนังสือยาวเกิน 1 หน้า (2 หน้า)"))
+
+
+ATTACH_HINT = "หนังสือยาวเกิน 1 หน้า (2 หน้า) — ถ้าสอนหลายครั้ง ให้ติ๊ก “สอนมากกว่า 1 รายการ” แล้วแนบตารางสอน"
+EDIT_WORD = "หนังสือยาวเกิน 1 หน้า (2 หน้า) แม้ลดบรรทัดว่างท้ายแล้ว — แก้ข้อความในไฟล์ Word แล้วสร้าง PDF ใหม่"
+TH_ROWS = [("วิชา", "TEST501 วิชาสมมติ"), ("หัวข้อ", "หัวข้อสมมติ"), ("วันที่", "1 ธันวาคม 2569"),
+           ("หัวข้อ", "หัวข้อสมมติสอง"), ("วันที่", "2 ธันวาคม 2569"), ("สถานที่", "ห้อง 101")]
+
+
+class OverflowAttachHint(unittest.TestCase):
+    """ยังเกิน 1 หน้า: ยังไม่ได้ใช้ “รายละเอียดตามเอกสารแนบ” -> แนะนำติ๊กแล้วแนบตารางสอน · ใช้แล้ว/ไม่มีแถวให้ย่อ -> ข้อความเดิม"""
+    def overflow(self, letters):
+        def fake_render(jobs, **kw):
+            return [dict(src=j["src"], kind=j["kind"], docx=None, pdf=None, doc=None, notes=j["notes"], error="")
+                    for j in jobs]
+        entries = [dict(src=str(i), letter=L, outdir=Path("."), stem=str(i), notes=[]) for i, L in enumerate(letters)]
+        with mock.patch.object(layout.render, "render", fake_render), \
+                mock.patch.object(layout, "letter_pages", lambda res, attach=(): 2):
+            res = layout.render_letters(entries, fmt="pdf", log=lambda *a: None)
+        for r in res:
+            self.assertEqual(len(fixes(r["notes"])), 1)
+        return [r["notes"][-1] for r in res]
+
+    def letters(self, attached):
+        out = [en_letter(), en_letter(kind="approve"), en_letter(lang="th", rows=list(TH_ROWS)),
+               en_letter(lang="th", kind="approve", rows=list(TH_ROWS))]
+        for L in out if attached else ():
+            use_attachment(L)
+        return out
+
+    def test_not_attached_th_and_en_get_hint(self):
+        for note in self.overflow(self.letters(attached=False)):
+            self.assertEqual(note, FIX_NOTE + ATTACH_HINT)
+
+    def test_already_attached_th_and_en_keep_old_text(self):
+        letters = self.letters(attached=True)
+        self.assertIn(ATTACHMENT_TEXT["en"], dict(letters[0].rows).values())
+        self.assertIn(ATTACHMENT_TEXT["th"], dict(letters[2].rows).values())
+        for note in self.overflow(letters):
+            self.assertEqual(note, FIX_NOTE + EDIT_WORD)
+
+    def test_no_rows_to_shorten_keeps_old_text(self):
+        letters = [en_letter(rows=[("COURSE", "TEST501 SAMPLE COURSE")]), en_letter(rows=[]),
+                   en_letter(lang="th", rows=[("วิชา", "TEST501 วิชาสมมติ")])]
+        for note in self.overflow(letters):
+            self.assertEqual(note, FIX_NOTE + EDIT_WORD)
+
+    def test_attachment_helps_reads_letter_only(self):
+        self.assertTrue(attachment_helps(en_letter()))
+        L = en_letter(lang="th", rows=list(TH_ROWS))
+        self.assertTrue(attachment_helps(L))
+        self.assertEqual(L.rows, TH_ROWS)          # ตรวจแล้วไม่แก้หนังสือจริง
+        use_attachment(L)
+        self.assertFalse(attachment_helps(L))
+        self.assertFalse(attachment_helps(en_letter(rows=[("COURSE", "TEST501 SAMPLE COURSE")])))
+
+    def test_one_page_no_note(self):
+        def fake_render(jobs, **kw):
+            return [dict(src=j["src"], kind=j["kind"], docx=None, pdf=None, doc=None, notes=j["notes"], error="")
+                    for j in jobs]
+        with mock.patch.object(layout.render, "render", fake_render), \
+                mock.patch.object(layout, "letter_pages", lambda res, attach=(): 1):
+            res = layout.render_letters([dict(src="a", letter=en_letter(), outdir=Path("."), stem="a", notes=[])],
+                                        fmt="pdf", log=lambda *a: None)
+        self.assertEqual(res[0]["notes"], [])
 
 
 class ExportNotes(base.Sandbox):
