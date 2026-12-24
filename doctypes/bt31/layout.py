@@ -64,7 +64,13 @@ SIGN_FONT_EN = "TH SarabunPSK"
 #   ย่อหน้าปิดท้ายเว้นใต้ 2.3pt = ที่ว่างใต้ข้อความในแถวตาราง เพื่อให้ระยะเท่ากับฉบับที่ลายเซ็นต่อจากตาราง (41.8pt ทั้งคู่)
 CLOSING_AFTER_EN = "margin-bottom:2.3pt;"
 EN_SIGN_GAP = 12
-EN_FIT_STEPS = 2
+#   ยังล้นหลังขั้น 2 (เนื้อหายาว): ลดบรรทัดว่างช่วงหัวจดหมาย/เนื้อความต่อ (ไม่แตะฟอนต์ ระยะบรรทัดข้อความ ขอบ โลโก้ ที่ว่างลงนาม)
+#   ขั้น 3 บรรทัดว่างก่อนย่อหน้าปิดท้ายเหลือ 1 บรรทัด (approve มี 2)
+#   ขั้น 4 บรรทัดว่างที่เหลือ (ก่อน Dear, ก่อนเนื้อความแต่ละย่อหน้า, ก่อนย่อหน้าปิดท้าย) สูงเท่ากัน EN_SECTION_GAP pt
+#     (จากเดิม 1 บรรทัด ≈ 21.3pt) — ต่ำสุดที่ยังเห็นเป็นคนละส่วน · ยังล้นอีก = ใช้ผลขั้น EN_KEEP_FIT (ไม่บีบเปล่าประโยชน์)
+EN_FIT_STEPS = 4
+EN_KEEP_FIT = 2
+EN_SECTION_GAP = 6
 
 
 def para(content: str, align: str = "", line_height=True, justify="", space_after=False, style="") -> str:
@@ -103,28 +109,40 @@ def sign_gap_en() -> str:
 
 
 def build_html_en(L: Letter, logo_src: str, fit: int = 0) -> str:
-    """fit: ขั้นลดที่ว่างเมื่อล้น 1 หน้า — 1 ตัดย่อหน้าว่างท้าย, 2 ระยะก่อนคำลงท้ายเหลือ 12pt"""
+    """fit: ขั้นลดที่ว่างเมื่อล้น 1 หน้า — 1 ตัดย่อหน้าว่างท้าย, 2 ระยะก่อนคำลงท้ายเหลือ 12pt,
+    3 บรรทัดว่างก่อนย่อหน้าปิดท้ายเหลือ 1, 4 บรรทัดว่างช่วงหัวจดหมาย/เนื้อความเหลือ EN_SECTION_GAP pt"""
     prof = EN_TYPES[L.kind]
     blank_gap = bool(L.signature) and fit < 2
+    breaks = min(prof["closing_breaks"], 1) if fit >= 3 else prof["closing_breaks"]
+    # ขั้น 4: บรรทัดว่าง (<br> / ย่อหน้าว่าง) -> margin-top ของย่อหน้าถัดไป (ข้อความไม่เปลี่ยน)
+    section = f"margin-top:{EN_SECTION_GAP}.0pt;" if fit >= 4 else ""
     h = L.header
     indent13 = "&nbsp;" * 13
     out = [para_en(f'<img width=90 height=90 src="{logo_src}">', align="center"),
            para_en(lines_html(L.address), align="center"),
            para_en(lines_html([x for x in (h.get("ref"), h.get("date"), h.get("subject")) if x]))]
     if h.get("to"):
-        out += [para_en("&nbsp;"), para_en(esc(h["to"]), style=TO_HANG)]
+        out += [para_en(esc(h["to"]), style=section + TO_HANG)] if section else \
+            [para_en("&nbsp;"), para_en(esc(h["to"]), style=TO_HANG)]
     for p in L.body:
-        out.append(para_en("<br>\n" + indent13 + esc(p), justify=True))
+        out.append(para_en(indent13 + esc(p), justify=True, style=section) if section else
+                   para_en("<br>\n" + indent13 + esc(p), justify=True))
 
     if L.rows:
         out.append(label_table(L.rows, lambda c, a: para_en(c, align=a), cellspacing=""))
 
     if L.closing:
         indent = INDENT if prof["closing_indent"] == "tab" else indent13
-        content = "<br>\n" * prof["closing_breaks"] + "<br>\n<br>\n".join(indent + esc(p) for p in L.closing)
-        out.append(para_en(content, justify=True, margin_bottom=0 if blank_gap else EN_SIGN_GAP,
-                           style=CLOSING_AFTER_EN if blank_gap else "",
-                           tab_stop="42.55pt" if prof["closing_indent"] == "tab" else ""))
+        tab = "42.55pt" if prof["closing_indent"] == "tab" else ""
+        if section:     # ขั้น 4: ย่อหน้าปิดท้ายแยกเป็นย่อหน้าละ 1 ย่อหน้า เว้นเหนือ EN_SECTION_GAP pt แทนบรรทัดว่าง
+            for k, p in enumerate(L.closing):
+                last = k == len(L.closing) - 1
+                out.append(para_en(indent + esc(p), justify=True, margin_bottom=EN_SIGN_GAP if last else 0,
+                                   style=section, tab_stop=tab))
+        else:
+            content = "<br>\n" * breaks + "<br>\n<br>\n".join(indent + esc(p) for p in L.closing)
+            out.append(para_en(content, justify=True, margin_bottom=0 if blank_gap else EN_SIGN_GAP,
+                               style=CLOSING_AFTER_EN if blank_gap else "", tab_stop=tab))
 
     if L.signature:
         # ฟอนต์ TH SarabunPSK และบรรทัดว่าง 3 บรรทัดสำหรับลงนาม ตามไฟล์ตัวอย่าง (EN)
@@ -224,15 +242,29 @@ def render_letters(entries: list, pdf=False, keep_doc=False, log=print, fmt=None
     def pages(i):
         return letter_pages(results[i], entries[i].get("attach") or ()) if entries[i]["letter"].lang in ("th", "en") else 0
 
+    def changes(i, fit):      # ขั้นนี้เปลี่ยนหนังสือฉบับนั้นจริงไหม (ไม่เปลี่ยน = ไม่ต้องสร้างใหม่)
+        L = entries[i]["letter"]
+        return build_html(L, "", fit) != build_html(L, "", used[i])
+
+    def rerender(idx, fits):
+        for i, r in zip(idx, render.render([job(entries[i], fits[i]) for i in idx], pdf=pdf, keep_doc=keep_doc,
+                                           log=log, fmt=fmt)):
+            results[i], used[i] = r, fits[i]
+
     results = render.render([job(e) for e in entries], pdf=pdf, keep_doc=keep_doc, log=log, fmt=fmt)
+    used = [0] * len(entries)
     for fit in range(1, max(max(FIT_DROPS), EN_FIT_STEPS) + 1):
-        over = [i for i in range(len(entries)) if fit_steps(entries[i]["letter"]) >= fit and pages(i) > 1]
+        over = [i for i in range(len(entries)) if fit_steps(entries[i]["letter"]) >= fit and pages(i) > 1
+                and changes(i, fit)]
         if not over:
             continue
-        log(f"หนังสือ {len(over)} ฉบับยาวเกิน 1 หน้า — สร้างใหม่โดยลดย่อหน้าว่างท้าย")
-        for i, r in zip(over, render.render([job(entries[i], fit) for i in over], pdf=pdf, keep_doc=keep_doc,
-                                            log=log, fmt=fmt)):
-            results[i] = r
+        log(f"หนังสือ {len(over)} ฉบับยาวเกิน 1 หน้า — สร้างใหม่โดยลดย่อหน้าว่าง")
+        rerender(over, {i: fit for i in over})
+    # อังกฤษที่บีบช่วงหัวจดหมาย/เนื้อความแล้วยังล้น: กลับไปใช้ผลขั้น EN_KEEP_FIT (สร้างใหม่ เพราะไฟล์ถูกเขียนทับแล้ว)
+    back = [i for i in range(len(entries)) if entries[i]["letter"].lang == "en" and used[i] > EN_KEEP_FIT
+            and pages(i) > 1]
+    if back:
+        rerender(back, {i: EN_KEEP_FIT for i in back})
     for i, r in enumerate(results):
         n = pages(i)
         if n > 1:

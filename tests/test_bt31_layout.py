@@ -9,6 +9,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core.wordhtml import text_width_pt  # noqa: E402
+from doctypes.bt31 import layout  # noqa: E402
 from doctypes.bt31.layout import build_html, sign_gap_en  # noqa: E402
 from doctypes.bt31.letter import Letter  # noqa: E402
 
@@ -127,6 +128,69 @@ class SignOffGap(unittest.TestCase):
                 html = th(closing, fit)
                 self.assertNotIn(BLANK_EN, between_table_and(html, "ขอแสดงความนับถือ"))
                 self.assertNotIn("margin-top", html.split("ขอแสดงความนับถือ")[0].rsplit("<p", 1)[1])
+
+
+
+class HeadGap(unittest.TestCase):
+    """อังกฤษที่ยังล้นหลังขั้น 2: ขั้น 3 บรรทัดว่างก่อนปิดท้ายเหลือ 1 / ขั้น 4 บรรทัดว่างช่วงหัวจดหมาย/เนื้อความเหลือ 6pt
+    ข้อความ ฟอนต์ ระยะบรรทัดข้อความ โลโก้ หัวจดหมาย ตาราง ลายเซ็น (ที่ว่างลงนาม 3 บรรทัด) ไม่เปลี่ยน"""
+    CLOSING = ["We would appreciate your approval.", "Thank you for your assistance."]
+
+    def en(self, fit, kind="approve", closing=None):
+        return build_html(Letter(kind=kind, lang="en", address=["Mahidol University"],
+                                 header={"ref": "Ref.No.78.02 /", "date": "December 1, 2026", "subject": "Subject Test",
+                                         "to": "Dear Dean of Sample"},
+                                 body=["First body paragraph.", "Second body paragraph."], rows=EN_ROWS,
+                                 closing=self.CLOSING if closing is None else closing, signature=EN_SIGN), "logo.jpg", fit)
+
+    @staticmethod
+    def paras(html):
+        return re.findall(r"(?s)<p class=MsoNormal[^>]*>.*?</p>", html)
+
+    @staticmethod
+    def text(html):
+        return re.sub(r"\s+", " ", re.sub(r"<[^>]+>|&nbsp;", " ", html.split("<body", 1)[1])).strip()
+
+    def closing_paras(self, html):
+        return [p for p in self.paras(html) if "appreciate" in p or "Thank you for your" in p]
+
+    def test_fit3_one_blank_before_closing(self):
+        self.assertEqual(self.closing_paras(self.en(2))[0].count("<br>"), 4)     # approve: 2 บรรทัดว่าง + ระหว่างย่อหน้า 2
+        p3 = self.closing_paras(self.en(3))[0]
+        self.assertEqual(p3.count("<br>"), 3)
+        self.assertRegex(p3, r"'><br>\n&nbsp;")                                 # เหลือบรรทัดว่างเดียวก่อนปิดท้าย
+        self.assertNotRegex(p3, r"<br>\n<br>\n&nbsp;{13}We would")
+        self.assertEqual(self.en(3, kind="invite"), self.en(2, kind="invite"))    # invite มี 1 บรรทัดอยู่แล้ว
+
+    def test_fit4_blank_lines_become_6pt(self):
+        html = self.en(4)
+        dear = next(p for p in self.paras(html) if ">Dear " in p)
+        self.assertIn("margin-top:6.0pt;margin-left:27.7pt;text-indent:-27.7pt", dear)
+        self.assertNotIn("&nbsp;<o:p>", html.split(">Dear ")[0].rsplit("Subject Test", 1)[1])  # ไม่มีย่อหน้าว่างก่อน Dear
+        body = [p for p in self.paras(html) if "body paragraph" in p]
+        closing = self.closing_paras(html)
+        self.assertEqual((len(body), len(closing)), (2, 2))
+        for p in body + closing:
+            self.assertIn("margin-top:6.0pt", p)
+            self.assertNotIn("<br>", p)
+        self.assertIn("margin-bottom:12.0pt", closing[-1])                       # ระยะก่อนลายเซ็นเท่าขั้น 2
+        self.assertNotIn("margin-bottom", closing[0])
+        self.assertGreaterEqual(layout.EN_SECTION_GAP, 6)
+
+    def test_fit4_keeps_text_fonts_and_fixed_parts(self):
+        two, four = self.en(2), self.en(4)
+        self.assertEqual(self.text(two), self.text(four))
+        fonts = lambda h: sorted(set(re.findall(r"font-size:[\d.]+pt;font-family:[^;']+", h)))  # noqa: E731
+        self.assertEqual(fonts(two), fonts(four))
+        self.assertNotIn("line-height", four.split("<body", 1)[1])
+        for key in ("<img", "Ref.No.78.02", "Sincerely yours"):
+            self.assertEqual(next(p for p in self.paras(two) if key in p), next(p for p in self.paras(four) if key in p))
+        self.assertEqual(two[two.index("<table"):two.rindex("</table>")], four[four.index("<table"):four.rindex("</table>")])
+
+    def test_fit4_without_closing(self):
+        html = self.en(4, closing=[])
+        self.assertIn("margin-top:12.0pt", next(p for p in self.paras(html) if "Sincerely yours" in p))
+        self.assertEqual(self.closing_paras(html), [])
 
 
 if __name__ == "__main__":

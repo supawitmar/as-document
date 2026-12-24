@@ -64,10 +64,11 @@ class ContactBlock(unittest.TestCase):
         self.assertNotIn("โทรศัพท์", html)
 
     def test_english_has_own_fit_steps(self):
-        # อังกฤษ: ขั้น 1 ตัดย่อหน้าว่างท้าย, ขั้น 2 ระยะก่อนคำลงท้ายเหลือ 12pt (รายละเอียดใน test_bt31_layout.SignOffGap)
+        # อังกฤษ: ขั้น 1 ตัดย่อหน้าว่างท้าย, 2 ระยะก่อนคำลงท้ายเหลือ 12pt, 3 บรรทัดว่างก่อนปิดท้ายเหลือ 1,
+        #   4 บรรทัดว่างช่วงหัวจดหมาย/เนื้อความเหลือ 6pt (รายละเอียดใน test_bt31_layout.SignOffGap / HeadGap)
         L = letter(lang="en")
-        self.assertEqual(layout.fit_steps(L), 2)
-        self.assertEqual(len({layout.build_html(L, "logo.jpg", fit) for fit in (0, 1, 2)}), 3)
+        self.assertEqual(layout.fit_steps(L), 4)
+        self.assertEqual(len({layout.build_html(L, "logo.jpg", fit) for fit in (0, 1, 2, 3, 4)}), 5)
 
 
 class FitOnePage(unittest.TestCase):
@@ -96,7 +97,9 @@ class FitOnePage(unittest.TestCase):
 
         full = len(paragraphs(layout.build_html(letter("approve"), "logo.jpg")))
         en_one = len(paragraphs(layout.build_html(letter("approve", lang="en"), "logo.jpg", 1)))
-        sizes.update({"fits": full, "one_step": full - 1, "never": 0, "invite": 0, "en": 0, "en_one": en_one})
+        en_four = len(paragraphs(layout.build_html(letter("approve", lang="en"), "logo.jpg", 4)))
+        sizes.update({"fits": full, "one_step": full - 1, "never": 0, "invite": 0, "en": 0, "en_one": en_one,
+                      "en_four": en_four})
         entries = [dict(src=k, letter=letter("invite" if k == "invite" else "approve", lang="en" if k.startswith("en") else "th"),
                         outdir=Path("."), stem=k, notes=[]) for k in sizes]
         saved = layout.render.render, layout.letter_pages
@@ -105,7 +108,13 @@ class FitOnePage(unittest.TestCase):
             res = layout.render_letters(entries, fmt="pdf", log=lambda *a: None)
         finally:
             layout.render.render, layout.letter_pages = saved
-        self.assertEqual(calls, [list(sizes), ["one_step", "never", "en", "en_one"], ["never", "en"]])
+        # อังกฤษที่ยังล้นหลังขั้น 4 (en) กลับไปสร้างที่ขั้น 2 · en_four พอดีที่ขั้น 4 ใช้ผลขั้น 4
+        self.assertEqual(calls, [list(sizes), ["one_step", "never", "en", "en_one", "en_four"],
+                                 ["never", "en", "en_four"], ["en", "en_four"], ["en", "en_four"], ["en"]])
+        en = letter("approve", lang="en")
+        by_src = {r["src"]: r["html"] for r in res}
+        self.assertEqual(by_src["en"], layout.build_html(en, "logo.jpg", 2))
+        self.assertEqual(by_src["en_four"], layout.build_html(en, "logo.jpg", 4))
         self.assertEqual([len(paragraphs(r["html"])) for r in res[:3]], [full, full - 1, full - 2])
         overflow = {r["src"] for r in res if any("ยาวเกิน 1 หน้า" in n for n in r["notes"])}
         self.assertEqual(overflow, {"never", "invite", "en"})      # อังกฤษตรวจ 1 หน้าเหมือนไทย
