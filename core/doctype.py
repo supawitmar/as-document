@@ -58,6 +58,10 @@ from dataclasses import dataclass, field
 from pathlib import Path
 
 
+# หมายเหตุ (notes) ที่ขึ้นต้นด้วยคำนี้ = ต้องแก้ก่อนส่งหนังสือ — หน้าจอแสดงเด่นและนับให้ · ไม่มีคำนี้ = แจ้งให้ทราบ/ควรตรวจ
+FIX_NOTE = "ต้องแก้: "
+
+
 @dataclass
 class Job:
     id: str           # รหัสรายการในหน้าจอ
