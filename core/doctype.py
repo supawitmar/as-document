@@ -62,7 +62,7 @@ from pathlib import Path
 class Job:
     id: str           # รหัสรายการในหน้าจอ
     path: Path        # ไฟล์ต้นฉบับ
-    outdir: Path      # โฟลเดอร์ปลายทาง (hub เลือกให้ตามตัวเลือก "บันทึกไฟล์ที่")
+    outdir: Path      # โฟลเดอร์พัก — hub ย้ายไฟล์ไปปลายทางตามตัวเลือก "บันทึกไฟล์ที่" ให้เอง (core/outputs.py)
 
 
 def field_shown(field: dict, values: dict) -> bool:

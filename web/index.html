@@ -461,6 +461,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
         <button class="primary" id="runBtn" disabled><span data-icon="sparkle" data-size="20"></span><span id="runLabel">ปรับเอกสาร</span></button>
         <div class="progress" id="progress"><i></i></div>
         <div class="hint" id="hint">ใช้ Microsoft Word ในเครื่องแปลงไฟล์</div>
+        <button class="btn btn-outline wide" id="cancelBtn" hidden><span data-icon="x"></span>ยกเลิก</button>
         <button class="btn btn-outline wide" id="folderBtn" hidden><span data-icon="folder"></span>เปิดโฟลเดอร์ผลลัพธ์</button>
         <button class="btn btn-outline wide" id="clearBtn" hidden><span data-icon="refresh"></span>เริ่มชุดใหม่</button>
       </section>
@@ -487,7 +488,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
 </div>
 <div class="toast" id="toast"></div>
 
-<script>
+<script nonce="{{NONCE}}">
 // หน้าจอ hub: ไม่มีอะไรผูกกับเอกสารประเภทใด — ทุกอย่างมาจาก manifest ของประเภทเอกสาร (core/doctype.py)
 const TOKEN = "{{TOKEN}}";
 const $ = (id) => document.getElementById(id);
@@ -873,6 +874,7 @@ async function convertForm() {
   if (state.busy) return;
   state.busy = true;
   $("hint").textContent = "กำลังเปิด Microsoft Word สร้างเอกสาร อาจใช้เวลาสักครู่…";
+  watchProgress(true);
   renderPanel();
   try {
     const { dest, outdir } = state.settings;
@@ -893,6 +895,7 @@ async function convertForm() {
     toast("สร้างเอกสารไม่สำเร็จ: " + e.message, "alert");
   } finally {
     state.busy = false;
+    watchProgress(false);
     renderFormState();
     renderPanel();
   }
@@ -977,6 +980,7 @@ function renderPanel() {
     $("runLabel").textContent = state.busy ? "กำลังสร้าง…" : (d.form.submit_label || "สร้างเอกสาร");
   }
   $("progress").classList.toggle("on", state.busy);
+  $("cancelBtn").hidden = !state.busy;
   $("folderBtn").hidden = !state.lastOutput;
   $("clearBtn").hidden = (!mine().length && !(d.form && formState(d).result)) || state.busy;
   const n = state.downloadsNew[d.id] || 0;
@@ -1055,6 +1059,24 @@ $("dlBtn").onclick = async () => {
     if (!items.length) return toast(dt().downloads.empty || "ไม่พบไฟล์ใหม่ใน Downloads", "alert");
     addItems(items);
   } catch (e) { toast(e.message, "alert"); }
+};
+// ระหว่างแปลง: บอกความคืบหน้าทุกวินาที และยกเลิกได้ (Word ตัวที่โปรแกรมเปิดเองเท่านั้น)
+let watchTimer;
+function watchProgress(on) {
+  clearInterval(watchTimer);
+  $("cancelBtn").disabled = false;
+  if (!on) return;
+  watchTimer = setInterval(async () => {
+    try {
+      const p = await api("/api/progress");
+      if (state.busy && !$("cancelBtn").disabled && p.total > 1) $("hint").textContent = `กำลังแปลงด้วย Microsoft Word — เสร็จแล้ว ${p.done} จาก ${p.total} ฉบับ`;
+    } catch (_) {}
+  }, 1000);
+}
+$("cancelBtn").onclick = () => {
+  $("cancelBtn").disabled = true;
+  $("hint").textContent = "กำลังยกเลิก…";
+  api("/api/cancel", {}).catch((e) => toast(e.message, "alert"));
 };
 $("clearBtn").onclick = () => {
   if (dt().form && !mine().length) return clearForm();
@@ -1147,11 +1169,13 @@ main.addEventListener("click", async (e) => {
 });
 
 // todo: รายการที่จะแปลง (รวมไฟล์แนบ) · format: "docx" | "pdf" (ไม่ระบุ = ตามตัวเลือกด้านขวา)
+const CANCELLED = "ยกเลิกแล้ว";      // ตรงกับ core.render.word_convert
 async function convertItems(todo, format = fmt()) {
   if (!todo.some((x) => !companion(x)) || state.busy) return;
   state.busy = true;
   todo.forEach((x) => (x.st = "busy"));
   $("hint").textContent = "กำลังเปิด Microsoft Word แปลงไฟล์ อาจใช้เวลาสักครู่…";
+  watchProgress(true);
   render();
   try {
     const extra = Object.fromEntries(todo.filter((x) => (x.fields || []).length).map((x) => [x.id, x.values]));
@@ -1160,22 +1184,25 @@ async function convertItems(todo, format = fmt()) {
       doctype: dt().id, ids: todo.map((x) => x.id), extra, companions: todo.filter(companion).map((x) => x.id),
       settings: { format, dest, outdir, options: { [dt().id]: opts() } },
     });
-    let ok = 0, bad = 0;
+    let ok = 0, bad = 0, stopped = 0;
     for (const it of todo) {
       const r = results[it.id];
       if (!r || companion(it)) { it.st = "ready"; continue; }     // ไฟล์แนบใช้ซ้ำกับชุดถัดไปได้
+      if (!r.ok && r.error === CANCELLED) { it.st = "ready"; it.result = null; stopped++; continue; }
       it.result = r;
       it.st = r.ok ? "done" : "error";
       if (r.ok) { ok++; state.lastOutput = r.docx; } else bad++;
     }
-    toast(bad ? `เสร็จ ${ok} ไฟล์ · ไม่สำเร็จ ${bad} ไฟล์` : `เสร็จเรียบร้อย ${ok} ไฟล์`, bad ? "alert" : "check");
-    $("hint").textContent = `กดปุ่ม ${FMT_LABEL[format] || "Word"} ในรายการเพื่อเปิดไฟล์`;
+    if (stopped) toast(`ยกเลิกแล้ว${ok ? ` · เสร็จก่อนยกเลิก ${ok} ไฟล์` : ""} — กด “ปรับเอกสาร” เพื่อทำต่อ`, "info");
+    else toast(bad ? `เสร็จ ${ok} ไฟล์ · ไม่สำเร็จ ${bad} ไฟล์` : `เสร็จเรียบร้อย ${ok} ไฟล์`, bad ? "alert" : "check");
+    $("hint").textContent = ok ? `กดปุ่ม ${FMT_LABEL[format] || "Word"} ในรายการเพื่อเปิดไฟล์` : "ใช้ Microsoft Word ในเครื่องแปลงไฟล์";
   } catch (e) {
     todo.forEach((x) => (x.st = "ready"));
     toast("แปลงไม่สำเร็จ: " + e.message, "alert");
     $("hint").textContent = "ใช้ Microsoft Word ในเครื่องแปลงไฟล์";
   } finally {
     state.busy = false;
+    watchProgress(false);
     render();
     refreshDownloads();
   }
@@ -1403,7 +1430,18 @@ $("updateBtn").onclick = async () => {
     render();
     toast("เชื่อมต่อโปรแกรมไม่ได้: " + e.message, "alert");
   }
-  setInterval(() => api("/api/ping", {}).catch(() => {}), 5000);
+  // บอกว่าหน้าต่างยังเปิดอยู่ และรับไฟล์ที่ลากมาวางบนไอคอนโปรแกรมระหว่างที่เปิดอยู่แล้ว
+  const ping = async () => {
+    try {
+      const { items } = await api("/api/ping", {});
+      if (items && items.length) {
+        if (items[0].doctype !== dt().id && !state.busy) switchDoctype(items[0].doctype);
+        addItems(items);
+      }
+    } catch (_) {}
+  };
+  setInterval(ping, 5000);
+  window.addEventListener("focus", ping);
   window.addEventListener("focus", refreshDownloads);
   checkUpdate();
   // เปิดโปรแกรมค้างไว้ทั้งวันก็เห็นรุ่นใหม่เอง: เช็กซ้ำทุก 30 นาที และเมื่อกลับมาที่หน้าต่างหลังห่างไปนาน

@@ -34,9 +34,10 @@
 │  ├─ registry.py        ค้นหาประเภทเอกสารใน doctypes/ อัตโนมัติ (โหลดไม่ได้ = ข้ามและแจ้งเตือน)
 │  ├─ text.py            อ่านไฟล์ export (UTF-8/UTF-16/cp874), ตัดบรรทัด/ย่อหน้า, ทำความสะอาดช่องว่าง
 │  ├─ wordhtml.py        ชิ้นส่วน Word HTML: ย่อหน้า, ตาราง ป้าย:ค่า, บล็อกลายมือชื่อ (วัดด้วยฟอนต์จริง), ห่อเอกสาร
-│  ├─ render.py          Word HTML → .docx/.pdf ผ่าน Word (assets/to_docx.ps1), โลโก้, ชื่อซ้ำ = เขียนทับ (ฉบับปรับปรุง)
+│  ├─ render.py          Word HTML → .docx/.pdf ผ่าน Word (assets/to_docx.ps1), โลโก้, หยุดเมื่อ Word ค้าง (STALL) หรือกดยกเลิก — ปิดเฉพาะ Word ที่โปรแกรมเปิดเอง
+│  ├─ outputs.py         ย้ายผลจากโฟลเดอร์พักไปปลายทาง: ไม่ทับหนังสืออีกฉบับ/ไฟล์ที่ถูกแก้/ต้นฉบับ (เติม (2) + หมายเหตุ), จดใน outputs.json
 │  ├─ docxsafe.py        ตรวจ .docx ที่ผู้ใช้นำเข้าก่อนส่งให้ Word: ตัดแม่แบบภายนอก ไม่รับลิงก์/field ที่ดึงของจากภายนอก (มาโครปิดใน to_docx.ps1)
-│  ├─ store.py           ไฟล์ข้อมูล JSON ของแต่ละประเภท (ย้ายจากที่เก็บรุ่นเดิมให้อัตโนมัติ)
+│  ├─ store.py           ไฟล์ข้อมูล JSON ทุกไฟล์: เขียนแบบสลับชื่อ, สำรอง .bak, ไฟล์เสียเก็บเป็น .damaged (ใช้ read_json/write_json เสมอ)
 │  ├─ thaidate.py        วันที่ไทย พ.ศ., จำนวนเงิน + ตัวหนังสือ (baht_text) — ประเภทแบบฟอร์มใช้ร่วม
 │  ├─ student_profile.py เติมฟอร์มจาก PDF หน้า Student Profile + ตัวจัดชื่อคน/ส่วนงาน (full_title, head_of)
 │  └─ update.py          อัปเดต: เลขเวอร์ชัน 1.x, เช็ก version.json บน GitHub, ติดตั้งทับ, รวมไฟล์ data แบบ 3 ทาง
@@ -73,7 +74,7 @@
 ├─ install.ps1, ติดตั้ง.bat   ตัวติดตั้ง (ตรวจ/ช่วยติดตั้ง Python, Word, ฟอนต์, สร้างไอคอน)
 ├─ get.ps1, ติดตั้งจาก-GitHub.bat   ติดตั้งด้วยคำสั่งเดียว: ดาวน์โหลด ZIP จาก GitHub → Documents\as-document → รัน install.ps1 (ต้องเป็น repo Public)
 ├─ ปรับเอกสาร.bat          ตัวเปิดสำรอง (ไอคอนจริงชี้ไปที่ pythonw app.py)
-└─ (ไม่อยู่ใน git) settings.json, converted.json, doctypes/*/data/translations.json, doctypes/*/samples/,
+└─ (ไม่อยู่ใน git) settings.json, converted.json, outputs.json, *.bak, *.damaged, doctypes/*/data/translations.json, doctypes/*/samples/,
                   .update/ (ฉบับ data ของ patch ล่าสุด + รายการไฟล์ที่ติดตั้ง — ใช้ตอนอัปเดตครั้งถัดไป)
 ```
 
@@ -144,6 +145,11 @@ wordbreak เลือกช่วงที่ห้ามตัด (hard: ค�
 
 **ลายมือชื่อ** (`signature_block()`): บล็อกจัดกึ่งกลางทุกบรรทัดบนแกนเดียว ที่ 75% ของความกว้างบรรทัด
 แต่เลื่อนซ้ายให้บรรทัดยาวสุดไม่ล้นขอบขวา — วัดความยาวด้วยฟอนต์จริง (Pillow, `text_width_pt`) ไม่ใช้การเติมช่องว่าง
+
+**ความปลอดภัยและข้อมูลชั่วคราวของ hub** (app.py, รุ่น 1.10): รับเฉพาะคำขอที่ Host/Origin เป็นหน้าของโปรแกรมเอง + token · มี CSP (สคริปต์ใช้ nonce) ·
+จำกัดขนาดคำขอ · ไฟล์ที่ลากมาวาง/ตัวอย่าง/ผลพักอยู่ใน `%TEMP%\fixletters_*\<pid>` ลบเมื่อนำออก ปิดโปรแกรม และตอนเปิด (`clean_temp`) ·
+เปิดโปรแกรมซ้ำ = ส่งไฟล์ให้ตัวเดิมแล้วพาหน้าต่างขึ้นมา (`hand_over`, `%LOCALAPPDATA%\as-document\running-*.json`) ·
+ประเภทเอกสารได้ `job.outdir` เป็นโฟลเดอร์พักเสมอ ให้สร้างไฟล์ผ่าน `core.render.render` (แยกชื่อซ้ำให้เอง) แล้ว hub ย้ายไปปลายทาง
 
 **ระยะก่อนลายเซ็นอังกฤษ + จบใน 1 หน้า** (layout.py: `sign_gap_en()`, `EN_FIT_STEPS` — เจ้าของสั่ง 24 ธ.ค. 2569): เว้น 1 บรรทัดก่อน
 "Sincerely yours" ทุกฉบับ (41.8pt ตามไฟล์ที่เจ้าของแก้) · ล้นหน้า = ขั้น 1 ตัดย่อหน้าว่างท้าย, ขั้น 2 ระยะกลับเป็น 12pt, ยังล้น = หมายเหตุ
@@ -283,7 +289,7 @@ python -m core.update [--check] [--zip ไฟล์.zip]                  # อ�
   (app.py จำไว้ทุกครั้งที่เปิด) → ไอคอน Desktop/Start Menu → `Documents\as-document` → ไม่เจอให้เลือกเอง
 - ติดตั้งใหม่ด้วย `get.ps1` ก็ดึงรุ่นล่าสุดที่มีป้าย (ยังไม่มีป้ายเลย = main)
 
-สิ่งที่ไม่ถูกเขียนทับ: settings.json, converted.json, translations.json, samples/, ไอคอน; ไฟล์ `data/*.json` รวมแบบ 3 ทาง ·
+สิ่งที่ไม่ถูกเขียนทับ: settings.json, converted.json, outputs.json, *.bak, translations.json, samples/, ไอคอน; ไฟล์ `data/*.json` รวมแบบ 3 ทาง ·
 ไฟล์ที่รุ่นก่อนติดตั้งแต่รุ่นใหม่ไม่มีแล้วจะถูกลบ · requirements.txt เปลี่ยน → pip install ให้เอง ·
 รุ่นที่ติดตั้งอยู่ดูได้ที่ป้าย **v. <เลข>** หัวจอ และ `.update/installed.json` (รุ่น ป้าย ติดตั้งจากไหน เวลา)
 

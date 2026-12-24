@@ -7,6 +7,8 @@ hub ไม่มีกฎของเอกสารใดเลย: ราย�
 ของแต่ละประเภท และการอ่าน/แปลงไฟล์ส่งต่อให้ประเภทนั้น (core.doctype.DocType)
 """
 import ctypes
+import hashlib
+import http.client
 import json
 import os
 import secrets
@@ -22,16 +24,21 @@ from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
-from core import ASSETS, BASE, registry, update, wordbreak
+from core import ASSETS, BASE, registry, render, update, wordbreak
 from core.doctype import Job
-from core.render import save_file
+from core.outputs import Batch
+from core.store import read_json, write_json
 
 WEB = BASE / "web"
 DOWNLOADS = Path.home() / "Downloads"
 SETTINGS_FILE = BASE / "settings.json"
 HISTORY_FILE = BASE / "converted.json"
-UPLOADS = Path(tempfile.gettempdir()) / "fixletters_uploads"
-PREVIEWS = Path(tempfile.gettempdir()) / "fixletters_preview"
+# ข้อมูลชั่วคราว (มีข้อมูลส่วนบุคคล): ลบเมื่อนำรายการออก เมื่อปิดโปรแกรม และล้างของค้างตอนเปิด (clean_temp)
+# แยกโฟลเดอร์ตามโปรเซส — โปรแกรมที่ติดตั้งไว้สองที่เปิดพร้อมกันได้โดยไม่ลบของกันและกัน
+TEMP = Path(tempfile.gettempdir()).resolve()
+UPLOADS = TEMP / "fixletters_uploads" / str(os.getpid())
+PREVIEWS = TEMP / "fixletters_preview" / str(os.getpid())
+render.STAGE_ROOT = STAGE = TEMP / "fixletters_stage" / str(os.getpid())      # ผลลัพธ์พักที่นี่ก่อนย้ายไปปลายทาง (core/outputs.py)
 TOKEN = secrets.token_urlsafe(16)
 APP_WINDOW_TITLE = "ระบบปรับเอกสาร"   # ต้องตรงกับ <title> ใน web/index.html
 DEFAULT_SETTINGS = {"format": "docx", "dest": "same", "outdir": "", "doctype": "", "options": {},
@@ -49,16 +56,20 @@ last_ping = [0.0]
 restart = threading.Event()   # อัปเดตแล้ว: เปิดโปรแกรมใหม่ แล้วปิดตัวนี้
 jobs_running = [0]            # จำนวนงานแปลง/ดูตัวอย่างที่กำลังทำ — ห้ามอัปเดตระหว่างนี้
 jobs_lock = threading.Lock()
+settings_lock = threading.RLock()     # อ่าน-แก้-บันทึก settings.json ทีละคำขอ
+incoming = []                 # ไฟล์ที่ส่งมาจากการเปิดโปรแกรมซ้ำ (ลากมาวางบนไอคอน) — หน้าจอรับไปตอน ping
+MAX_JSON = 5 * 1048576        # ขนาดคำขอสูงสุดที่ไม่ใช่ไฟล์
+MAX_UPLOAD_MB = 100           # ไฟล์ของประเภทเอกสารที่ไม่กำหนดขนาด
 INSTALLS_FILE = Path(os.environ.get("LOCALAPPDATA", str(Path.home()))) / "as-document" / "installs.json"
+# โปรแกรมที่เปิดอยู่ของโฟลเดอร์นี้ {"url", "version"} — เปิดซ้ำ = ไปที่หน้าต่างเดิม (hand_over)
+RUN_FILE = INSTALLS_FILE.parent / f"running-{hashlib.sha1(os.path.normcase(BASE).encode()).hexdigest()[:8]}.json"
 FILES = [a for a in sys.argv[1:] if not a.startswith("--")]
 
 
 # ---------- ตั้งค่า ----------
 def load_settings() -> dict:
-    try:
-        raw = json.loads(SETTINGS_FILE.read_text(encoding="utf-8"))
-    except (OSError, ValueError):
-        raw = {}
+    raw = read_json(SETTINGS_FILE, {})
+    raw = raw if isinstance(raw, dict) else {}
     s = {**DEFAULT_SETTINGS, **{k: raw[k] for k in DEFAULT_SETTINGS if k in raw}}
     if s["format"] not in FORMATS:
         s["format"] = DEFAULT_SETTINGS["format"]
@@ -76,7 +87,7 @@ def load_settings() -> dict:
 
 def save_settings(s: dict):
     clean = {k: s.get(k, v) for k, v in DEFAULT_SETTINGS.items()}
-    SETTINGS_FILE.write_text(json.dumps(clean, ensure_ascii=False, indent=2), encoding="utf-8")
+    write_json(SETTINGS_FILE, clean)
 
 
 def reset_checks():
@@ -90,17 +101,18 @@ def reset_checks():
 
 
 def update_settings(patch: dict) -> dict:
-    s = load_settings()
-    for k, v in patch.items():
-        if k == "options":        # รวมทีละประเภทเอกสาร
-            for dt_id, o in (v or {}).items():
-                s["options"][dt_id] = {**s["options"].get(dt_id, {}), **o}
-        elif k == wordbreak.SETTINGS_KEY:
-            s[k] = wordbreak.clean_words(v)
-        elif k in DEFAULT_SETTINGS:
-            s[k] = v
-    save_settings(s)
-    return load_settings()
+    with settings_lock:
+        s = load_settings()
+        for k, v in patch.items():
+            if k == "options":        # รวมทีละประเภทเอกสาร
+                for dt_id, o in (v or {}).items():
+                    s["options"][dt_id] = {**s["options"].get(dt_id, {}), **o}
+            elif k == wordbreak.SETTINGS_KEY:
+                s[k] = wordbreak.clean_words(v)
+            elif k in DEFAULT_SETTINGS:
+                s[k] = v
+        save_settings(s)
+        return load_settings()
 
 
 # ---------- รายการไฟล์ ----------
@@ -151,9 +163,10 @@ def collect(args: list, prefer: str) -> list:
 
 def converted_log() -> set:
     """ไฟล์ที่เคยแปลงแล้ว (path + เวลาแก้ไข) — ชื่อไฟล์ผลลัพธ์ไม่ได้อ้างชื่อต้นฉบับ จึงต้องจดไว้"""
-    try:
-        return set(json.loads(HISTORY_FILE.read_text(encoding="utf-8")))
-    except (OSError, ValueError):
+    done = read_json(HISTORY_FILE)
+    if isinstance(done, list):
+        return set(done)
+    else:
         # ครั้งแรก: นับไฟล์ที่เคยแปลงด้วยชื่อแบบเดิม "Export (xx) - หนังสือ….docx" ว่าแปลงแล้ว
         old = {x.name.split(" - ")[0] for x in DOWNLOADS.glob("Export* - *.docx")}
         return {source_key(p) for p in DOWNLOADS.glob("Export*.doc") if p.stem in old}
@@ -166,7 +179,7 @@ def source_key(p: Path) -> str:
 def remember_converted(paths: list):
     done = converted_log()
     done.update(source_key(p) for p in paths if p.exists())
-    HISTORY_FILE.write_text(json.dumps(sorted(done)[-2000:], ensure_ascii=False, indent=0), encoding="utf-8")
+    write_json(HISTORY_FILE, sorted(done)[-2000:], indent=0)
 
 
 def new_in_downloads(doctype: str, days: int = 3) -> list:
@@ -207,30 +220,42 @@ def preview_sig(doctype: str, iid: str, options: dict, extra: dict, companions: 
     return json.dumps([doctype, source_key(items[iid]["path"]), options, extra or {}, comp, wordbreak.custom_words()], sort_keys=True, ensure_ascii=False)
 
 
+def wanted_exts(fmt: str) -> list:
+    return {"pdf": ["pdf"], "both": ["docx", "pdf"]}.get(fmt, ["docx"])
+
+
 def from_preview(doctype: str, job: Job, options: dict, extra: dict, companions: list, fmt: str):
-    """ใช้ไฟล์ที่สร้างไว้ตอนดูตัวอย่าง (ถ้ายังตรงกับตัวเลือกปัจจุบัน) — คัดลอกไปปลายทาง ไม่ต้องเปิด Word ซ้ำ"""
+    """ใช้ไฟล์ที่สร้างไว้ตอนดูตัวอย่าง (ถ้ายังตรงกับตัวเลือกปัจจุบัน) — ไม่ต้องเปิด Word ซ้ำ"""
     c = preview_cache.get(job.id)
     if not c or not c["result"].get("ok") or c["sig"] != preview_sig(doctype, job.id, options, extra, companions):
         return None
-    return copy_cached(c["result"], job.outdir, fmt)
+    return cached_result(c["result"], fmt)
 
 
-def copy_cached(result: dict, outdir: Path, fmt: str):
-    """คัดลอกไฟล์ที่สร้างไว้ตอนดูตัวอย่างไปโฟลเดอร์ปลายทางตามรูปแบบที่เลือก — ไม่ครบ = None (ให้แปลงใหม่)"""
-    exts = {"pdf": ["pdf"], "both": ["docx", "pdf"]}.get(fmt, ["docx"])
-    outs = result.get("outputs", [])
+def cached_result(result: dict, fmt: str):
+    """ผลจากตอนดูตัวอย่าง เฉพาะรูปแบบไฟล์ที่เลือก — ไม่ครบ = None (ให้แปลงใหม่)"""
+    exts, outs = wanted_exts(fmt), result.get("outputs", [])
     # ทุกฉบับต้องมีไฟล์ตามรูปแบบที่เลือกอย่างน้อยหนึ่งแบบ (ไฟล์ Word ที่จัดแล้วได้ PDF อย่างเดียว)
     if not outs or not all(any(o.get(e) and Path(o[e]).exists() for e in exts) for o in outs):
         return None
-    outdir.mkdir(parents=True, exist_ok=True)
-    copied, notes = [], list(result.get("notes", []))
-    for o in outs:
-        new = {**o, "docx": None, "pdf": None, "doc": None}
-        for e in exts:
-            if o.get(e) and Path(o[e]).exists():       # ชื่อซ้ำ = เขียนทับ (ฉบับปรับปรุง)
-                new[e] = save_file(Path(o[e]), outdir / Path(o[e]).name, notes, move=False)
-        copied.append(new)
-    return {**result, "outputs": copied, "notes": notes}
+    return {**result, "outputs": [{**o, "doc": None, **{e: None for e in ("docx", "pdf") if e not in exts}} for o in outs]}
+
+
+def deliver(r: dict, outdir: Path, batch: Batch, src="") -> dict:
+    """ย้ายไฟล์ของผลหนึ่งรายการไปโฟลเดอร์ปลายทาง ตามกฎไม่ทับกันของ core/outputs.py"""
+    notes = list(r.get("notes", []))
+    try:
+        outs = [batch.place(o, outdir, notes, src) for o in r.get("outputs", [])]
+    except OSError as e:
+        return {**r, "ok": False, "outputs": [], "notes": notes,
+                "error": f"บันทึกไฟล์ลง “{outdir}” ไม่ได้ — ตรวจว่าโฟลเดอร์ยังอยู่และเขียนได้ ({e.strerror or e})"}
+    return {**r, "outputs": outs, "notes": notes}
+
+
+def new_stage() -> Path:
+    d = STAGE / uuid.uuid4().hex[:12]
+    d.mkdir(parents=True, exist_ok=True)
+    return d
 
 
 def pack(r: dict) -> dict:
@@ -247,21 +272,32 @@ def pack(r: dict) -> dict:
 def convert(doctype: str, ids: list, settings: dict, extra: dict = None, companions=()) -> dict:
     dt = registry.get(doctype)
     chosen = Path(settings["outdir"]) if settings.get("dest") == "folder" and settings.get("outdir") else None
-    jobs = [Job(i, items[i]["path"], chosen or (items[i]["path"].parent if items[i]["origin"] == "path" else DOWNLOADS))
-            for i in ids if i in items and items[i]["doctype"] == doctype]
+    stage = new_stage()
+    jobs = [Job(i, items[i]["path"], stage) for i in ids if i in items and items[i]["doctype"] == doctype]
+    # ต้นฉบับของแต่ละรายการ (ไฟล์ที่ลากมาวางได้ path ใหม่ทุกครั้ง จึงใช้ชื่อไฟล์)
+    local = {j.id: items[j.id]["origin"] == "path" for j in jobs}
+    src = {j.id: j.path if local[j.id] else j.path.name for j in jobs}
+    dest = {j.id: chosen or (j.path.parent if local[j.id] else DOWNLOADS) for j in jobs}
     opts, fmt, extra = settings["options"].get(doctype, {}), settings.get("format"), extra or {}
     comps = [c for c in companions if c in items]
     results, todo = {}, []
-    for j in jobs:
-        r = None if j.id in comps else from_preview(doctype, j, opts, extra.get(j.id), comps, fmt)
-        if r:
-            results[j.id] = r
-        else:
-            todo.append(j)
-    if any(j.id not in comps for j in todo):        # มีหนังสือที่ยังไม่ได้ดูตัวอย่าง (หรือเปลี่ยนตัวเลือกหลังดู) -> แปลงด้วย Word
-        results.update(dt.convert(todo, opts, "both" if fmt == "both" else fmt == "pdf", extra, log=lambda m: None))
+    batch = Batch(j.path for j in jobs)
+    try:
+        with preview_lock:                          # ระหว่างคัดลอก ห้ามสร้าง/ลบตัวอย่าง
+            for j in jobs:
+                r = None if j.id in comps else from_preview(doctype, j, opts, extra.get(j.id), comps, fmt)
+                if r:
+                    results[j.id] = deliver(r, dest[j.id], batch, src[j.id])
+                else:
+                    todo.append(j)
+        if any(j.id not in comps for j in todo):    # มีหนังสือที่ยังไม่ได้ดูตัวอย่าง (หรือเปลี่ยนตัวเลือกหลังดู) -> แปลงด้วย Word
+            made = dt.convert(todo, opts, "both" if fmt == "both" else fmt == "pdf", extra, log=lambda m: None)
+            results.update({jid: deliver(r, dest[jid], batch, src[jid]) for jid, r in made.items()})
+    finally:
+        batch.close()
+        render.release_stage(stage)
     out = {jid: pack(r) for jid, r in results.items()}
-    remember_converted([items[i]["path"] for i, r in out.items() if r["ok"] and items[i]["origin"] == "path"])
+    remember_converted([j.path for j in jobs if local[j.id] and out.get(j.id, {}).get("ok")])
     return out
 
 
@@ -338,11 +374,15 @@ def form_convert(doctype: str, values: dict, settings: dict) -> dict:
     c = preview_cache.get(f"form:{doctype}")
     r = None
     if c and c["result"].get("ok") and c["sig"] == form_sig(doctype, values, opts):
-        r = copy_cached(c["result"], outdir, fmt)
-    if not r:
-        outdir.mkdir(parents=True, exist_ok=True)
-        r = dt.convert_form(values, opts, "both" if fmt == "both" else fmt == "pdf", outdir, log=lambda m: None)
-    out = pack(r)
+        r = cached_result(c["result"], fmt)
+    stage, batch = new_stage(), Batch()
+    try:
+        if not r:
+            r = dt.convert_form(values, opts, "both" if fmt == "both" else fmt == "pdf", stage, log=lambda m: None)
+        out = pack(deliver(r, outdir, batch))
+    finally:
+        batch.close()
+        render.release_stage(stage)
     if out["ok"]:
         remember_form(doctype, values)
     return out
@@ -352,11 +392,12 @@ def remember_form(doctype: str, values: dict):
     """จำค่าช่องที่ประเภทเอกสารกำหนด remember (เช่น ชื่อ/ตำแหน่งผู้เสนอ) ไว้เติมครั้งหน้า — เฉพาะเครื่องนี้"""
     keep = {f["key"]: values.get(f["key"], "") for f in form_fields(registry.get(doctype)) if f.get("remember")}
     if keep:
-        s = load_settings()
-        mem = dict(s.get("form_memory") or {})
-        mem[doctype] = {**mem.get(doctype, {}), **keep}
-        s["form_memory"] = mem
-        save_settings(s)
+        with settings_lock:
+            s = load_settings()
+            mem = dict(s.get("form_memory") or {})
+            mem[doctype] = {**mem.get(doctype, {}), **keep}
+            s["form_memory"] = mem
+            save_settings(s)
 
 
 def form_prefill(doctype: str, path: Path) -> dict:
@@ -370,6 +411,34 @@ def drop_preview(iid: str):
         shutil.rmtree(c["dir"].parent, ignore_errors=True)
     for k in [k for k, (owner, _) in preview_files.items() if owner == iid]:
         del preview_files[k]
+
+
+def upload_limit(doctype: str) -> int:
+    """ขนาดไฟล์สูงสุด (ไบต์) ที่ประเภทเอกสารนี้รับ — หน้าจอและ describe() ตรวจตามช่องอีกชั้น"""
+    try:
+        dt = registry.get(doctype)
+    except ValueError:
+        return MAX_JSON
+    mb = max([m for m in [dt.max_mb, *(s.get("max_mb") for s in dt.ui.get("slots", []))] if m] or [MAX_UPLOAD_MB])
+    return int((mb + 1) * 1048576)
+
+
+def forget_upload(path: Path):
+    """ลบไฟล์ที่ลากมาวาง (สำเนาของโปรแกรม ไม่ใช่ไฟล์ต้นฉบับของผู้ใช้)"""
+    if UPLOADS in path.parents:
+        shutil.rmtree(path.parent, ignore_errors=True)
+
+
+def clean_temp(hours: float = 0):
+    """ลบข้อมูลชั่วคราวของโปรแกรมใน %TEMP% (ไฟล์ที่ลากมาวาง ตัวอย่าง ผลลัพธ์พัก และของค้างจากรอบที่ปิดกลางคัน)
+    hours: ลบเฉพาะที่เก่ากว่านี้"""
+    limit = time.time() - hours * 3600
+    for d in TEMP.glob("fixletters_*"):
+        try:
+            if d.is_dir() and not d.is_symlink() and (not hours or d.stat().st_mtime < limit):
+                shutil.rmtree(d, ignore_errors=True)
+        except OSError:
+            pass
 
 
 def is_allowed(p: Path) -> bool:
@@ -398,12 +467,37 @@ def init_payload() -> dict:
 
 # ---------- HTTP ----------
 class Handler(BaseHTTPRequestHandler):
+    timeout = 120             # คำขอที่ส่งข้อมูลค้างไม่ครบ: ไม่ถือสายไว้ตลอด
+
     def log_message(self, *a):
         pass
+
+    def _local(self) -> bool:
+        """รับเฉพาะคำขอจากหน้าของโปรแกรมเอง — กันเว็บอื่นหลอกเบราว์เซอร์ให้เรียกเข้ามา (DNS rebinding / ข้ามเว็บ)"""
+        port = self.server.server_address[1]
+        hosts = {f"127.0.0.1:{port}", f"localhost:{port}"}
+        origin = self.headers.get("Origin")
+        return (self.headers.get("Host") or "").lower() in hosts and (
+            origin is None or origin.lower() in {f"http://{h}" for h in hosts})
+
+    def _length(self, limit: int) -> int:
+        """ขนาดข้อมูลของคำขอ — ผิดรูปหรือเกิน limit = ValueError"""
+        try:
+            n = int(self.headers.get("Content-Length") or 0)
+        except ValueError:
+            n = -1
+        if n < 0:
+            raise ValueError("คำขอไม่ถูกต้อง")
+        if n > limit:
+            raise ValueError(f"ข้อมูลใหญ่เกินกำหนด (ไม่เกิน {limit // 1048576} MB)")
+        return n
 
     def _send(self, code=200, body=b"", ctype="application/json; charset=utf-8", headers=None):
         self.send_response(code)
         self.send_header("Content-Type", ctype)
+        self.send_header("X-Content-Type-Options", "nosniff")
+        self.send_header("X-Frame-Options", "SAMEORIGIN")
+        self.send_header("Referrer-Policy", "no-referrer")
         for k, v in (headers or {}).items():
             self.send_header(k, v)
         self.send_header("Cache-Control", "no-store")
@@ -418,10 +512,18 @@ class Handler(BaseHTTPRequestHandler):
         return secrets.compare_digest(self.headers.get("X-Token") or query.get("token", [""])[0], TOKEN)
 
     def do_GET(self):
+        if not self._local():
+            return self._json({"error": "forbidden"}, 403)
         url = urlparse(self.path)
         if url.path in ("/", "/index.html"):
-            html = (WEB / "index.html").read_text(encoding="utf-8").replace("{{TOKEN}}", TOKEN)
-            return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8")
+            nonce = secrets.token_urlsafe(16)
+            html = (WEB / "index.html").read_text(encoding="utf-8").replace("{{TOKEN}}", TOKEN).replace("{{NONCE}}", nonce)
+            return self._send(200, html.encode("utf-8"), "text/html; charset=utf-8", {"Content-Security-Policy": (
+                f"default-src 'none'; script-src 'nonce-{nonce}'; style-src 'self' 'unsafe-inline' https://fonts.googleapis.com; "
+                "font-src https://fonts.gstatic.com; img-src 'self' data:; connect-src 'self'; frame-src 'self'; "
+                "base-uri 'none'; form-action 'none'; frame-ancestors 'none'")})
+        if url.path == "/api/alive":
+            return self._json({"app": "as-document"})
         if url.path == "/icon.png":
             return self._send(200, (ASSETS / "app_icon.png").read_bytes(), "image/png")
         q = parse_qs(url.query)
@@ -430,6 +532,8 @@ class Handler(BaseHTTPRequestHandler):
         last_ping[0] = time.time()
         if url.path == "/api/init":
             return self._json(init_payload())
+        if url.path == "/api/progress":
+            return self._json(dict(render.progress))
         if url.path.startswith("/preview/"):
             f = preview_files.get(url.path.split("/")[2], ("", None))[1]      # /preview/<รหัส>/<ชื่อไฟล์>.pdf
             if not f or not f.exists():
@@ -441,17 +545,28 @@ class Handler(BaseHTTPRequestHandler):
         return self._json({"error": "not found"}, 404)
 
     def do_POST(self):
+        if not self._local():
+            return self._json({"error": "forbidden"}, 403)
         url = urlparse(self.path)
         q = parse_qs(url.query)
         if not self._authorized(q):
             return self._json({"error": "forbidden"}, 403)
         last_ping[0] = time.time()
-        n = int(self.headers.get("Content-Length") or 0)
-        if url.path in ("/api/upload_raw", "/api/form/prefill_raw"):   # ไฟล์ที่ลากมาวาง: รับเป็นไบต์ตรง ๆ (ไฟล์ใหญ่ไม่กินหน่วยความจำ)
+        upload = url.path in ("/api/upload_raw", "/api/form/prefill_raw")
+        try:
+            n = self._length(upload_limit(q.get("doctype", [""])[0]) if upload else MAX_JSON)
+        except ValueError as e:
+            self.close_connection = True
+            return self._json({"error": str(e)}, 413)
+        if upload:                                       # ไฟล์ที่ลากมาวาง: รับเป็นไบต์ตรง ๆ (ไฟล์ใหญ่ไม่กินหน่วยความจำ)
             try:
                 if url.path == "/api/form/prefill_raw":          # วางไฟล์บนฟอร์ม -> เติมช่องให้อัตโนมัติ (ไม่เพิ่มเป็นรายการ)
                     doctype = q.get("doctype", [""])[0]
-                    return self._json(form_prefill(doctype, self.save_upload(q, n, doctype)))
+                    f = self.save_upload(q, n, doctype)
+                    try:
+                        return self._json(form_prefill(doctype, f))
+                    finally:
+                        forget_upload(f)                 # อ่านค่าแล้วไม่ต้องใช้ไฟล์อีก
                 return self._json(self.upload_raw(q, n))
             except Exception as e:
                 return self._json({"error": str(e)}, 500)
@@ -481,11 +596,24 @@ class Handler(BaseHTTPRequestHandler):
                     break
                 f.write(chunk)
                 left -= len(chunk)
+        if left:
+            shutil.rmtree(d, ignore_errors=True)
+            raise ValueError("รับไฟล์ไม่ครบ — ลองวางไฟล์อีกครั้ง")
         return d / name
 
     def route(self, path, data):
         doctype = data.get("doctype") or ""
         if path == "/api/ping":
+            got = [incoming.pop(0) for _ in range(len(incoming))]
+            return {"ok": True, "items": got}
+        if path == "/api/attach":                        # เปิดโปรแกรมซ้ำ: รับไฟล์ แล้วเปิดหน้าต่างถ้าปิดไปแล้ว
+            s = load_settings()
+            incoming.extend(register(p, "path", d) for p, d in collect(data.get("files") or [], s["doctype"]))
+            if not app_window_open():
+                open_window(f"http://127.0.0.1:{self.server.server_address[1]}/")
+            return {"ok": True}
+        if path == "/api/cancel":
+            render.cancelled.set()
             return {"ok": True}
         if path == "/api/update/check":
             return update.check()
@@ -513,9 +641,11 @@ class Handler(BaseHTTPRequestHandler):
             return {"items": [register(p, "path", doctype) for p in new_in_downloads(doctype)]}
         if path == "/api/remove":
             for i in data.get("ids", []):
-                items.pop(i, None)
+                it = items.pop(i, None)
                 with preview_lock:
                     drop_preview(i)
+                if it and it["origin"] == "upload":
+                    forget_upload(it["path"])
             return {"ok": True}
         if path == "/api/settings":
             return {"settings": update_settings(data)}
@@ -578,6 +708,8 @@ class job:
     """นับงานแปลง/ดูตัวอย่างที่กำลังทำ (with job(): ...) — ระหว่างอัปเดตจะไม่รับงานใหม่"""
     def __enter__(self):
         with jobs_lock:
+            if not jobs_running[0]:
+                render.cancelled.clear()
             jobs_running[0] += 1
 
     def __exit__(self, *exc):
@@ -603,6 +735,7 @@ def remember_install():
 
 def relaunch_app():
     """หลังอัปเดต: เปิดโปรแกรมรุ่นใหม่ (หน้าต่างใหม่) แล้วให้ตัวนี้ปิดเอง"""
+    RUN_FILE.unlink(missing_ok=True)                  # ให้ตัวใหม่เปิดเต็มตัว ไม่ส่งต่อกลับมาที่ตัวนี้
     pyw = Path(sys.executable).with_name("pythonw.exe")
     subprocess.Popen([str(pyw if pyw.exists() else sys.executable), str(BASE / "app.py")], cwd=str(BASE))
     restart.set()
@@ -612,8 +745,70 @@ def app_window_open() -> bool:
     return bool(ctypes.windll.user32.FindWindowW(None, APP_WINDOW_TITLE))
 
 
+def open_window(url: str):
+    edge = find_edge()
+    if edge:
+        subprocess.Popen([str(edge), f"--app={url}", "--window-size=1180,900"])
+    else:
+        webbrowser.open(url)
+
+
+def focus_window():
+    u = ctypes.windll.user32
+    u.FindWindowW.restype = ctypes.c_void_p
+    hwnd = u.FindWindowW(None, APP_WINDOW_TITLE)
+    if hwnd:
+        hwnd = ctypes.c_void_p(hwnd)
+        if u.IsIconic(hwnd):
+            u.ShowWindow(hwnd, 9)          # SW_RESTORE
+        u.SetForegroundWindow(hwnd)
+
+
+def call_running(url: str, method: str, path: str, body: dict = None, token: str = "") -> str:
+    """คุยกับโปรแกรมที่เปิดอยู่ในเครื่องนี้ (ไม่ผ่าน proxy)"""
+    c = http.client.HTTPConnection(urlparse(url).netloc, timeout=4)
+    try:
+        c.request(method, path, json.dumps(body) if body is not None else None, {"X-Token": token} if token else {})
+        r = c.getresponse()
+        text = r.read().decode("utf-8")
+        if r.status != 200:
+            raise OSError(f"HTTP {r.status}")
+        return text
+    finally:
+        c.close()
+
+
+def is_running(info) -> bool:
+    try:
+        return json.loads(call_running(info["url"], "GET", "/api/alive"))["app"] == "as-document"
+    except Exception:
+        return False
+
+
+def hand_over() -> bool:
+    """โปรแกรมของโฟลเดอร์นี้เปิดอยู่แล้ว (รุ่นเดียวกัน): ส่งไฟล์ให้ตัวนั้นและพาหน้าต่างขึ้นมา -> True"""
+    info = read_json(RUN_FILE)
+    if not isinstance(info, dict) or info.get("version") != update.read_version()["version"] or not is_running(info):
+        return False
+    try:
+        page = call_running(info["url"], "GET", "/")
+        token = page.split('const TOKEN = "', 1)[1].split('"', 1)[0]
+        call_running(info["url"], "POST", "/api/attach", {"files": [os.path.abspath(f) for f in FILES]}, token)
+    except Exception:
+        return False
+    focus_window()
+    return True
+
+
+def others_running() -> bool:
+    return any(is_running(read_json(f)) for f in RUN_FILE.parent.glob("running-*.json") if f != RUN_FILE)
+
+
 def main():
-    shutil.rmtree(PREVIEWS, ignore_errors=True)       # ตัวอย่างที่ค้างจากครั้งก่อน
+    serve = "--serve" in sys.argv
+    if not serve and hand_over():
+        return
+    clean_temp(24 if others_running() else 0)         # ของค้างจากครั้งก่อน (ปิดเครื่อง/ปิดกลางคัน)
     reset_checks()
     remember_install()
     try:
@@ -623,15 +818,15 @@ def main():
     server = ThreadingHTTPServer(("127.0.0.1", 0), Handler)
     threading.Thread(target=server.serve_forever, daemon=True).start()
     url = f"http://127.0.0.1:{server.server_address[1]}/"
-    if "--serve" in sys.argv:   # สำหรับทดสอบ: เปิดเซิร์ฟเวอร์อย่างเดียว
+    if serve:                   # สำหรับทดสอบ: เปิดเซิร์ฟเวอร์อย่างเดียว
         print(url, flush=True)
         threading.Event().wait()
 
-    edge = find_edge()
-    if edge:
-        subprocess.Popen([str(edge), f"--app={url}", "--window-size=1180,900"])
-    else:
-        webbrowser.open(url)
+    try:
+        write_json(RUN_FILE, {"url": url, "version": update.read_version()["version"]})
+    except OSError:
+        pass
+    open_window(url)
     # อยู่จนกว่าหน้าต่างแอปจะปิด (ตรวจจากชื่อหน้าต่าง) หรือหน้าเว็บหยุดส่งสัญญาณนาน
     last_ping[0] = time.time()
     seen = False
@@ -643,6 +838,12 @@ def main():
         if (seen and idle > 10) or idle > 150:
             break
     server.shutdown()
+    if (read_json(RUN_FILE) or {}).get("url") == url:
+        RUN_FILE.unlink(missing_ok=True)
+    for d in (UPLOADS, PREVIEWS, STAGE):              # ไม่ทิ้งข้อมูลส่วนบุคคลไว้ใน %TEMP%
+        shutil.rmtree(d, ignore_errors=True)
+    if not others_running():
+        shutil.rmtree(TEMP / "fixletters_docx", ignore_errors=True)
 
 
 if __name__ == "__main__":

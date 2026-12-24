@@ -1,6 +1,9 @@
 # ค่าที่ผูกกับเครื่อง/ผู้ใช้แต่ละคน — สร้างใหม่อัตโนมัติ
 settings.json
 converted.json
+outputs.json
+*.bak
+*.damaged
 translations.json
 doctypes/*/data/translations.json
 *.migrated

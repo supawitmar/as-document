@@ -2,7 +2,7 @@
 # -Jobs: JSON file  [{ "in": "...htm", "docx": "...docx" (optional), "pdf": "...pdf" (optional),
 #                      "tighten": true (optional: pull a lone last-line word back up, see Tighten),
 #                      "units": [{ "t": text, "soft": bool }] (optional: text that must not be split, see NoBreak) }]
-# Prints one line per job:  OK<TAB>in   or   ERR<TAB>in<TAB>message   (plus WARN<TAB>in<TAB>message if Tighten failed)
+# Prints PID<TAB>process id of Word, then one line per job:  OK<TAB>in   or   ERR<TAB>in<TAB>message   (plus WARN<TAB>in<TAB>message if Tighten failed)
 param([Parameter(Mandatory = $true)][string]$Jobs)
 
 $ErrorActionPreference = 'Stop'
@@ -187,11 +187,25 @@ function NoBreak($doc, $units) {
     }
 }
 
+# Tell the caller which Word process is ours (it may have to stop a Word that hangs): PID<TAB>id
+$before = @(Get-Process WINWORD -ErrorAction SilentlyContinue | ForEach-Object { $_.Id })
 $word = New-Object -ComObject Word.Application
+$mine = @(Get-Process WINWORD -ErrorAction SilentlyContinue | Where-Object { $before -notcontains $_.Id })
+if ($mine.Count -eq 1) { Write-Output ("PID`t" + $mine[0].Id) }
+# Another Word started at the same moment: ask Windows who owns the window of a document of ours
+function TellPid($doc) {
+    $api = Add-Type -PassThru -Name Win -Namespace Doc -MemberDefinition '[DllImport("user32.dll")] public static extern uint GetWindowThreadProcessId(IntPtr h, out uint p);'
+    $id = [uint32]0
+    [void]$api::GetWindowThreadProcessId([IntPtr]$doc.ActiveWindow.Hwnd, [ref]$id)
+    if ($id) { Write-Output ("PID`t" + $id) }
+}
 $word.Visible = $false
 $word.DisplayAlerts = 0
 try {
     $word.AutomationSecurity = 3                                 # msoAutomationSecurityForceDisable: never run macros (default under automation is Low)
+    if ($mine.Count -ne 1) {
+        try { $blank = $word.Documents.Add(); TellPid $blank; $blank.Close($false) } catch { Write-Output ("WARN`t`tpid: " + $_.Exception.Message) }
+    }
     foreach ($job in $list) {
         $doc = $null
         try {

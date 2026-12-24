@@ -43,12 +43,13 @@ import zipfile
 from pathlib import Path
 
 from core import BASE, NO_WINDOW
+from core.store import write_json
 
 REPO = "supawitmar/as-document"
 BRANCH = "main"
 VERSION_FILE = BASE / "version.json"
 STATE = BASE / ".update"                  # ฉบับที่ติดตั้งครั้งก่อน (base สำหรับรวมข้อมูล) + รายการไฟล์ + รุ่นที่ติดตั้ง
-LOCAL_ONLY = ["settings.json", "converted.json", "translations.json", "*/translations.json", "*.migrated",
+LOCAL_ONLY = ["settings.json", "converted.json", "outputs.json", "*.bak", "*.damaged", "translations.json", "*/translations.json", "*.migrated",
               "*.lnk", "doctypes/*/samples/*", ".update/*", ".git/*", "__pycache__/*", "*/__pycache__/*",
               "assets/example_*", "dist/*"]
 DATA_FILES = ["doctypes/*/data/*.json"]
@@ -283,7 +284,7 @@ def apply_tree(src: Path, dest: Path = BASE, log=print, source: str = "") -> dic
             if new is not None and local is not None and local != new:
                 result = merge_data(local, new, base)
                 sort = isinstance(new, dict) and list(new) == sorted(new)        # คงรูปแบบไฟล์ของรุ่นใหม่
-                d.write_text(json.dumps(result, ensure_ascii=False, indent=2, sort_keys=sort), encoding="utf-8")
+                write_json(d, result, sort_keys=sort)
                 merged.append(rel)
             elif new is not None and local is None:
                 shutil.copy2(s, d)

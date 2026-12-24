@@ -1,5 +1,6 @@
 # -*- coding: utf-8 -*-
 """ทดสอบระบบอัปเดต/ออกรุ่น (ไม่ใช้อินเทอร์เน็ต) — python -m unittest discover -s tests"""
+import io
 import json
 import shutil
 import subprocess
@@ -232,7 +233,16 @@ class NoConsoleWindowTests(unittest.TestCase):
         def fake(*a, **k):
             flags.append(k.get("creationflags"))
             return subprocess.CompletedProcess(a[0], 0, stdout="404", stderr="")
-        with mock.patch.object(render.subprocess, "run", side_effect=fake):
+        class FakeWord:
+            def __init__(self, *a, **k):
+                flags.append(k.get("creationflags"))
+                self.stdout, self.stderr = io.StringIO(""), io.StringIO("ไม่มี Word")
+
+            def poll(self):
+                return 0
+
+            wait = poll
+        with mock.patch.object(render.subprocess, "Popen", FakeWord):
             with self.assertRaises(RuntimeError):           # ไม่มีบรรทัด OK/ERR -> ถือว่าเรียก Word ไม่ได้
                 render.word_convert([{"in": str(Path(tempfile.gettempdir()) / "x.htm")}])
         with mock.patch.object(update.subprocess, "run", side_effect=fake), \

@@ -41,7 +41,7 @@ DIST = ROOT / "dist"
 PACKAGE_SCRIPT = ROOT / "tools" / "package" / "update.ps1"
 TH_MONTHS = ["มกราคม", "กุมภาพันธ์", "มีนาคม", "เมษายน", "พฤษภาคม", "มิถุนายน",
              "กรกฎาคม", "สิงหาคม", "กันยายน", "ตุลาคม", "พฤศจิกายน", "ธันวาคม"]
-PRIVATE = re.compile(r"(^|/)(settings\.json|converted\.json|translations\.json)$|(^|/)samples/|\.lnk$|assets/example_")
+PRIVATE = re.compile(r"(^|/)(settings\.json|converted\.json|outputs\.json|translations\.json)$|(^|/)samples/|\.lnk$|assets/example_")
 # ชื่อบุคคล: คำนำหน้า + ชื่อ + นามสกุล (ภาษาไทย) — ยกเว้นชื่อสมมติที่ใช้ในตัวอย่าง และผู้ลงนามที่ต้องพิมพ์ในหนังสือ
 PERSON = re.compile(r"(?:นาย|นางสาว|นาง|ดร\.)\s?([ก-๙]{2,})\s+([ก-๙]{3,})")
 FICTIONAL = {"สมชาย", "สมหญิง", "ใจดี", "รักเรียน", "วรินทร์"}

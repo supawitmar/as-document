@@ -16,6 +16,8 @@ import json
 import shutil
 import subprocess
 import tempfile
+import threading
+import time
 import urllib.request
 from pathlib import Path
 
@@ -39,22 +41,98 @@ def logo_source(tmp: Path) -> str:
     return "logo.jpg"
 
 
+class WordStopped(Exception):
+    """Word ไม่ตอบ หรือผู้ใช้กดยกเลิก — ข้อความพร้อมแสดง (ไม่บันทึกไฟล์ .doc แทน)"""
+
+
+STALL = 180                    # วินาทีที่รอได้โดยไม่มีไฟล์เสร็จเพิ่ม (ปกติฉบับละ 3-8 วินาที)
+PID_WAIT = 45                  # วินาทีที่รอหมายเลขโปรเซสของ Word ก่อนหยุด
+cancelled = threading.Event()  # หน้าจอกด "ยกเลิก" (app.py ล้างก่อนเริ่มงานใหม่)
+progress = {"done": 0, "total": 0}     # ความคืบหน้าของรอบที่กำลังแปลง
+
+
+def _stop_word(proc, pid: int):
+    """ปิดตัวสั่งงาน และ Word ตัวที่โปรแกรมเปิดเองเท่านั้น (ไม่แตะ Word ที่ผู้ใช้เปิดอยู่)"""
+    proc.kill()
+    if pid:
+        subprocess.run(["taskkill", "/F", "/PID", str(pid), "/FI", "IMAGENAME eq WINWORD.EXE"], capture_output=True, **NO_WINDOW)
+
+
 def word_convert(jobs: list) -> dict:
-    """jobs: [{'in':..., 'docx':..., 'pdf':...}] (path ภาษาอังกฤษใน temp) -> {in: error or ''}"""
+    """jobs: [{'in':..., 'docx':..., 'pdf':...}] (path ภาษาอังกฤษใน temp) -> {in: error or ''}
+    Word ค้างเกิน STALL วินาที หรือกดยกเลิก -> WordStopped"""
+    if cancelled.is_set():
+        raise WordStopped("ยกเลิกแล้ว")
     jf = Path(jobs[0]["in"]).parent / "jobs.json"
     jf.write_text(json.dumps(jobs), encoding="utf-8")
-    r = subprocess.run(
+    proc = subprocess.Popen(
         ["powershell", "-NoProfile", "-ExecutionPolicy", "Bypass", "-File",
          str(ASSETS / "to_docx.ps1"), "-Jobs", str(jf)],
-        capture_output=True, text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
+        stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
+    lines, errs, seen = [], [], [time.monotonic()]
+    progress.update(done=0, total=len(jobs))
+
+    def read_out():
+        for ln in proc.stdout:
+            lines.append(ln.rstrip("\n"))
+            seen[0] = time.monotonic()
+            if ln.startswith(("OK\t", "ERR\t")):
+                progress["done"] += 1
+
+    readers = [threading.Thread(target=read_out, daemon=True),
+               threading.Thread(target=lambda: errs.append(proc.stderr.read()), daemon=True)]
+    for t in readers:
+        t.start()
+    why = ""
+    while proc.poll() is None:
+        if cancelled.wait(0.2):
+            why = "ยกเลิกแล้ว"
+        elif time.monotonic() - seen[0] > STALL:
+            why = "Microsoft Word ไม่ตอบสนอง — เปิด Word เองดูว่ามีหน้าต่างถามค้างอยู่ไหม แล้วลองใหม่"
+        if why:
+            def pid():
+                return next((int(ln.split("\t")[1]) for ln in list(lines) if ln.startswith("PID\t")), 0)
+            wait = time.monotonic() + PID_WAIT         # กดยกเลิกตั้งแต่ Word เพิ่งเปิด: รอรู้ว่าตัวไหนเป็นของเรา ไม่ทิ้งให้ค้าง
+            while not pid() and proc.poll() is None and time.monotonic() < wait:
+                time.sleep(0.1)
+            _stop_word(proc, pid())
+            break
+    proc.wait()
+    for t in readers:
+        t.join(5)
+    if why:
+        raise WordStopped(why)
     results = {}
-    for ln in r.stdout.splitlines():
+    for ln in lines:
         if ln.startswith(("OK\t", "ERR\t")):
             status, path, *msg = ln.split("\t")
             results[path] = "" if status == "OK" else (msg[0] if msg else "error")
     if not results:
-        raise RuntimeError((r.stderr or r.stdout or "ไม่สามารถเรียก Microsoft Word").strip())
+        raise RuntimeError(("".join(errs) or "\n".join(lines) or "ไม่สามารถเรียก Microsoft Word").strip())
     return results
+
+
+STAGE_ROOT = None              # app.py: โฟลเดอร์พักผลลัพธ์ก่อนย้ายไปปลายทาง (core/outputs.py)
+_claims = {}                   # {(โฟลเดอร์พัก, ชื่อไฟล์): ต้นฉบับที่ใช้ชื่อนี้แล้ว}
+
+
+def stage_dir(outdir: Path, stem: str, src, kind: str) -> Path:
+    """ในโฟลเดอร์พัก: หนังสือคนละฉบับที่ได้ชื่อเดียวกันแยกโฟลเดอร์ย่อย ไม่ทับกัน — ฉบับเดิมที่สร้างซ้ำ (จัดให้พอดีหน้า) ได้ที่เดิม
+    นอกโฟลเดอร์พัก (เรียกจากบรรทัดคำสั่ง) = โฟลเดอร์เดิม"""
+    if not STAGE_ROOT or Path(STAGE_ROOT) not in Path(outdir).parents:
+        return Path(outdir)
+    d, n = Path(outdir), 1
+    while _claims.setdefault((str(d), stem.lower()), (str(src), kind)) != (str(src), kind):
+        n += 1
+        d = Path(outdir) / str(n)
+    return d
+
+
+def release_stage(outdir: Path):
+    """เลิกใช้โฟลเดอร์พักของรอบนี้"""
+    for k in [k for k in _claims if Path(k[0]) == Path(outdir) or Path(outdir) in Path(k[0]).parents]:
+        _claims.pop(k, None)
+    shutil.rmtree(outdir, ignore_errors=True)
 
 
 def save_file(src: Path, dest: Path, notes: list = None, move: bool = True) -> Path:
@@ -112,7 +190,8 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
     logo = logo_source(tmp)
     jobs = []
     for n, e in enumerate(entries):
-        od, stem = Path(e["outdir"]), e["stem"]
+        stem = e["stem"]
+        od = stage_dir(e["outdir"], stem, e["src"], e["kind"])
         od.mkdir(parents=True, exist_ok=True)
         nobreak, unsafe = [], ""
         if e.get("source"):                     # ไฟล์ Word ที่มีอยู่แล้ว: คัดลอกไปที่ path ภาษาอังกฤษ แล้วให้ Word เปิด
@@ -145,6 +224,10 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
     try:
         todo = [j for j, _, _, res, _ in jobs if not res["error"]]
         status = word_convert(todo) if todo else {}
+    except WordStopped as e:                    # ค้าง/ยกเลิก: ทุกฉบับในรอบนี้ไม่สำเร็จ ไม่มีไฟล์ค้างครึ่งทาง
+        for _, _, _, res, _ in jobs:
+            res["error"] = res["error"] or str(e)
+        status = {}
     except RuntimeError as e:
         log(f"!! แปลงเป็น .docx ไม่สำเร็จ ({e}) — บันทึกเป็น .doc แทน")
         status = None
@@ -152,7 +235,7 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
     results = []
     for job, od, stem, res, attach in jobs:
         name = Path(res["src"]).name
-        if res["error"]:                         # ไม่ได้ส่งให้ Word (ไฟล์ไม่ปลอดภัย)
+        if res["error"]:                         # ไม่ได้ส่งให้ Word (ไฟล์ไม่ปลอดภัย) หรือ Word หยุดกลางคัน
             log(f"!! {name}: {res['error']}")
             results.append(res)
             continue
@@ -161,7 +244,7 @@ def render(entries: list, pdf=False, keep_doc=False, log=print, fmt=None) -> lis
             res.update(error=f"แปลงด้วย Word ไม่สำเร็จ: {err}")
             log(f"!! {name}: {err}")
         elif err:
-            fb_tmp = tmp / f"doc{n}_fallback.doc"
+            fb_tmp = Path(job["in"]).with_name(Path(job["in"]).stem + "_fallback.doc")
             fb_tmp.write_text(Path(job["in"]).read_text(encoding="utf-8")
                               .replace(f'src="{logo}"', f'src="{LOGO_URL}"'), encoding="utf-8")
             fallback = save_file(fb_tmp, od / f"{stem}.doc", res["notes"])
