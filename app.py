@@ -891,7 +891,7 @@ def main():
     serve = "--serve" in sys.argv
     if not serve and hand_over():
         return
-    clean_temp(24 if others_running() else 0)         # ของค้างจากครั้งก่อน (ปิดเครื่อง/ปิดกลางคัน)
+    clean_temp(24 if serve or others_running() else 0)         # ของค้างจากครั้งก่อน (ปิดเครื่อง/ปิดกลางคัน)
     reset_checks()
     remember_install()
     try:
