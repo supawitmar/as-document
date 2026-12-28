@@ -39,7 +39,7 @@ FORMS = {
             {"key": "students", "label": "รายชื่อและไฟล์หน้าลงนาม", "type": "table", "required": True, "rows": ROWS,
              "columns": _COLUMNS,
              "paste": {"label": "วางรายชื่อจาก Excel", "hint": "คัดลอกรหัส หลักสูตร และชื่อ แล้วกดที่นี่"},
-             "files": {"label": "วางไฟล์หน้าลงนาม", "accept": [".pdf"], "hint": f"ลาก 1.pdf ถึง {ROWS}.pdf มาวางพร้อมกัน"}},
+             "files": {"label": "วางไฟล์หน้าลงนาม", "accept": [".pdf"], "hint": f"ลาก 1.pdf ถึง {ROWS}.pdf มาวางพร้อมกัน (คนละ 2 หน้า)"}},
         ]}],
     },
     "split": {
