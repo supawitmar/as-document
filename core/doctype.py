@@ -58,6 +58,7 @@ preview(job, ...) -> ผลแบบเดียวกับ convert ของ j
     ui["modes"] = แท็บ, ui["forms"] = {mode id: ฟอร์มแบบเดียวกับ ui["form"]} — ใช้แทน ui["form"]
         hub ใส่ values["mode"] = แท็บที่เปิดให้เองทุกครั้งที่เรียก check_form / convert_form / preview_form / fill_form
         ฟอร์มใส่เพิ่มได้: 'busy_hint' (ข้อความระหว่างทำงาน — ค่าเริ่มต้นพูดถึง Word),
+        'idle_hint' (ข้อความใต้ปุ่มหลักก่อนเริ่ม), 
         'fixed_output' (ข้อความบอกชนิดไฟล์ที่ได้เสมอ — ซ่อนตัวเลือก Word/PDF; outputs ต้องใส่ 'fixed': True)
     ช่อง type "table":
         {'key', 'label', 'type': "table", 'rows': จำนวนแถวสูงสุด, 'columns': [{'key', 'label', 'width': "1fr", 'placeholder',
@@ -70,6 +71,7 @@ preview(job, ...) -> ผลแบบเดียวกับ convert ของ j
         inspect() คืน ok=False + reason = hub ไม่รับไฟล์และแจ้งเหตุผล · ขนาดสูงสุดใช้ max_mb ของประเภทเอกสาร
     ช่องใดก็ได้ที่ใส่ 'fills': True (file / select): เลือกแล้ว hub เรียก fill_form(key, values)
         -> {'values': {key: ค่า}, 'notes': [], 'error': ""} แล้วเติมลงฟอร์ม (ค่าของ table = list ของแถว ไม่ต้องครบทุกแถว)
+        notes ที่ต้องให้ผู้ใช้ทำต่อ (เช่น อ่านใบนำสแกนไม่ได้) ขึ้นต้นด้วย FIX_NOTE
     check_form: ข้อผิดพลาดของตาราง ใช้ key "<ช่อง>" (ทั้งตาราง) หรือ "<ช่อง>.<แถวเริ่มที่ 0>.<คอลัมน์ หรือ file>"
     outputs ใส่เพิ่มได้: 'fixed': True (ได้ไฟล์ตามที่สร้าง ไม่ขึ้นกับตัวเลือก Word/PDF — ใส่เฉพาะ docx, เฉพาะ pdf หรือทั้งคู่),
         'subdir': ชื่อโฟลเดอร์ย่อยในปลายทาง (ใช้เมื่อได้หลายไฟล์)

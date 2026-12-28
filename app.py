@@ -29,6 +29,7 @@ from core import ASSETS, BASE, registry, render, update, wordbreak
 from core.doctype import Job
 from core.outputs import Batch
 from core.store import read_json, write_json
+from core.text import safe_stem
 
 WEB = BASE / "web"
 DOWNLOADS = Path.home() / "Downloads"
@@ -138,6 +139,7 @@ def describe(iid: str) -> dict:
             info = {"ok": False, "reason": f"ไฟล์ขนาด {size_mb:.1f} MB เกินกำหนด (ไม่เกิน {dt.max_mb} MB)"}
         else:
             info = dt.inspect(it["path"])
+            it["info"] = info
             # ช่องที่กำหนดขนาดเองได้ (เช่น ตารางสอน) — ตรวจหลังรู้ว่าไฟล์นี้เป็นของช่องไหน
             slot_max = next((s.get("max_mb") for s in dt.ui.get("slots", []) if s.get("id") == info.get("slot")), None)
             if slot_max and size_mb > slot_max:
@@ -234,8 +236,11 @@ def from_preview(doctype: str, job: Job, options: dict, extra: dict, companions:
 
 
 def cached_result(result: dict, fmt: str):
-    """ผลจากตอนดูตัวอย่าง เฉพาะรูปแบบไฟล์ที่เลือก — ไม่ครบ = None (ให้แปลงใหม่)"""
+    """ผลจากตอนดูตัวอย่าง เฉพาะรูปแบบไฟล์ที่เลือก — ไม่ครบ = None (ให้แปลงใหม่) · fixed = ได้ตามที่สร้างไว้เสมอ"""
     exts, outs = wanted_exts(fmt), result.get("outputs", [])
+    if outs and all(o.get("fixed") for o in outs):
+        ok = all(any(o.get(e) for e in ("docx", "pdf")) and all(Path(o[e]).exists() for e in ("docx", "pdf") if o.get(e)) for o in outs)
+        return result if ok else None
     # ทุกฉบับต้องมีไฟล์ตามรูปแบบที่เลือกอย่างน้อยหนึ่งแบบ (ไฟล์ Word ที่จัดแล้วได้ PDF อย่างเดียว)
     if not outs or not all(any(o.get(e) and Path(o[e]).exists() for e in exts) for o in outs):
         return None
@@ -246,7 +251,8 @@ def deliver(r: dict, outdir: Path, batch: Batch, src="") -> dict:
     """ย้ายไฟล์ของผลหนึ่งรายการไปโฟลเดอร์ปลายทาง ตามกฎไม่ทับกันของ core/outputs.py"""
     notes = list(r.get("notes", []))
     try:
-        outs = [batch.place(o, outdir, notes, src) for o in r.get("outputs", [])]
+        outs = [batch.place(o, Path(outdir) / safe_stem(o["subdir"]) if o.get("subdir") else outdir, notes, src)
+                for o in r.get("outputs", [])]
     except OSError as e:
         return {**r, "ok": False, "outputs": [], "notes": notes,
                 "error": f"บันทึกไฟล์ลง “{outdir}” ไม่ได้ — ตรวจว่าโฟลเดอร์ยังอยู่และเขียนได้ ({e.strerror or e})"}
@@ -333,8 +339,48 @@ def preview_pages(owner: str, r: dict) -> dict:
 
 
 # ---------- ทางเข้าแบบฟอร์มกรอกข้อมูล (ประเภทเอกสารที่มี ui["form"] เช่น ext_ebook) ----------
-def form_fields(dt) -> list:
-    return [f for sec in (dt.ui.get("form") or {}).get("sections", []) for f in sec.get("fields", [])]
+def form_of(dt, values: dict) -> dict:
+    """ฟอร์มของแท็บที่เปิดอยู่ (values["mode"]) หรือฟอร์มเดียวของประเภทเอกสาร"""
+    forms = dt.ui.get("forms")
+    return (forms.get((values or {}).get("mode")) or next(iter(forms.values()))) if forms else dt.ui.get("form") or {}
+
+
+def form_fields(dt, values: dict = None) -> list:
+    return [f for sec in form_of(dt, values).get("sections", []) for f in sec.get("fields", [])]
+
+
+def form_file(doctype: str, v):
+    """ไฟล์ในฟอร์ม: หน้าจอส่งมาแค่รหัส — path มาจากรายการที่โปรแกรมรับไว้เท่านั้น (ไม่เชื่อ path จากหน้าจอ)"""
+    iid = v.get("id") if isinstance(v, dict) else None
+    it = items.get(iid)
+    if not it or it["doctype"] != doctype or not it["path"].exists():
+        return None
+    return {**(it.get("info") or {}), "id": iid, "name": it["path"].name, "path": it["path"]}
+
+
+def form_values(doctype: str, values: dict) -> dict:
+    """ค่าจากหน้าจอ -> ค่าที่ส่งให้ประเภทเอกสาร (เติมข้อมูลไฟล์ของช่อง file และ table)"""
+    out = dict(values or {})
+    for f in form_fields(registry.get(doctype), out):
+        v = out.get(f["key"])
+        if f.get("type") == "file":
+            out[f["key"]] = form_file(doctype, v)
+        elif f.get("type") == "table":
+            rows = [r for r in v if isinstance(r, dict)][:f.get("rows", 50)] if isinstance(v, list) else []
+            out[f["key"]] = [{**{c["key"]: str(r.get(c["key"]) or "") for c in f.get("columns", [])},
+                              **({"file": form_file(doctype, r.get("file"))} if f.get("files") else {})} for r in rows]
+    return out
+
+
+def form_error_text(dt, values: dict, errors: dict) -> str:
+    """ข้อผิดพลาดของฟอร์มเป็นบรรทัดเดียว — ช่องในตารางบอกแถวและเหตุผล"""
+    labels = {f["key"]: f.get("label", f["key"]) for f in form_fields(dt, values)}
+    out = []
+    for k, msg in errors.items():
+        name, _, cell = k.partition(".")
+        row = cell.split(".")[0]
+        out.append(f"{labels.get(name, name)} แถว {int(row) + 1}: {msg}" if row.isdigit() else labels.get(name, name))
+    return ", ".join(out[:5]) + (f" และอีก {len(out) - 5} จุด" if len(out) > 5 else "")
 
 
 def form_sig(doctype: str, values: dict, options: dict) -> str:
@@ -342,7 +388,7 @@ def form_sig(doctype: str, values: dict, options: dict) -> str:
 
 
 def form_check(doctype: str, values: dict) -> dict:
-    r = registry.get(doctype).check_form(values or {})
+    r = registry.get(doctype).check_form(form_values(doctype, values))
     return {"ok": bool(r.get("ok")), "errors": r.get("errors") or {}, "warnings": r.get("warnings") or [],
             "outputs_preview": [p if isinstance(p, dict) else {"name": str(p)} for p in r.get("outputs_preview") or []]}
 
@@ -355,7 +401,7 @@ def form_preview(doctype: str, values: dict, options: dict) -> dict:
         drop_preview(owner)
         outdir = PREVIEWS / f"form-{doctype}" / uuid.uuid4().hex[:8]
         outdir.mkdir(parents=True, exist_ok=True)
-        r = dt.preview_form(values or {}, opts, outdir, log=lambda m: None)
+        r = dt.preview_form(form_values(doctype, values), opts, outdir, log=lambda m: None)
         preview_cache[owner] = {"sig": form_sig(doctype, values, opts), "dir": outdir, "result": r}
         return preview_pages(owner, r)
 
@@ -369,9 +415,8 @@ def form_convert(doctype: str, values: dict, settings: dict) -> dict:
     opts = settings["options"].get(doctype, {})
     check = form_check(doctype, values)
     if check["errors"]:
-        return {"ok": False, "error": "กรอกข้อมูลให้ครบ/ถูกต้องก่อน: " + ", ".join(
-            f.get("label", k) for k in check["errors"] for f in form_fields(dt) if f["key"] == k),
-            "notes": [], "outputs": [], "docx": ""}
+        return {"ok": False, "error": "กรอกข้อมูลให้ครบ/ถูกต้องก่อน: " + form_error_text(dt, values, check["errors"]),
+                "notes": [], "outputs": [], "docx": ""}
     c = preview_cache.get(f"form:{doctype}")
     r = None
     if c and c["result"].get("ok") and c["sig"] == form_sig(doctype, values, opts):
@@ -379,19 +424,21 @@ def form_convert(doctype: str, values: dict, settings: dict) -> dict:
     stage, batch = new_stage(), Batch()
     try:
         if not r:
-            r = dt.convert_form(values, opts, "both" if fmt == "both" else fmt == "pdf", stage, log=lambda m: None)
+            r = dt.convert_form(form_values(doctype, values), opts, "both" if fmt == "both" else fmt == "pdf", stage, log=lambda m: None)
         out = pack(deliver(r, outdir, batch))
     finally:
         batch.close()
         render.release_stage(stage)
     if out["ok"]:
         remember_form(doctype, values)
+        if dt.ui.get("forms"):                    # ตัวเลือกที่มาจากข้อมูลที่เพิ่งจำ (เช่น รอบที่รวบรวมไว้) ให้หน้าจอเห็นทันที
+            out["manifest"] = dt.manifest()
     return out
 
 
 def remember_form(doctype: str, values: dict):
     """จำค่าช่องที่ประเภทเอกสารกำหนด remember (เช่น ชื่อ/ตำแหน่งผู้เสนอ) ไว้เติมครั้งหน้า — เฉพาะเครื่องนี้"""
-    keep = {f["key"]: values.get(f["key"], "") for f in form_fields(registry.get(doctype)) if f.get("remember")}
+    keep = {f["key"]: values.get(f["key"], "") for f in form_fields(registry.get(doctype), values) if f.get("remember")}
     if keep:
         with settings_lock:
             s = load_settings()
@@ -404,6 +451,17 @@ def remember_form(doctype: str, values: dict):
 def form_prefill(doctype: str, path: Path) -> dict:
     r = registry.get(doctype).prefill_form(Path(path))
     return {"values": r.get("values") or {}, "notes": r.get("notes") or [], "error": r.get("error") or ""}
+
+
+def form_fill(doctype: str, key: str, values: dict) -> dict:
+    """ช่องที่ใส่ fills ถูกเลือก (วางไฟล์/เลือกรายการ) -> ค่าที่จะเติมลงฟอร์ม"""
+    r = registry.get(doctype).fill_form(key, form_values(doctype, values))
+    return {"values": r.get("values") or {}, "notes": r.get("notes") or [], "error": r.get("error") or ""}
+
+
+def form_paste(doctype: str, key: str, text: str) -> dict:
+    r = registry.get(doctype).parse_paste(key, text)
+    return {"rows": r.get("rows") or [], "notes": r.get("notes") or []}
 
 
 def drop_preview(iid: str):
@@ -681,6 +739,10 @@ class Handler(BaseHTTPRequestHandler):
                                            data.get("companions") or [])}
         if path == "/api/form/check":
             return form_check(doctype, data.get("values") or {})
+        if path == "/api/form/fill":
+            return form_fill(doctype, data.get("key") or "", data.get("values") or {})
+        if path == "/api/form/paste":
+            return form_paste(doctype, data.get("key") or "", str(data.get("text") or "")[:100000])
         if path == "/api/form/preview":
             with job():
                 return form_preview(doctype, data.get("values") or {}, data.get("options") or {})
