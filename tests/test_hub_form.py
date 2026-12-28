@@ -135,7 +135,7 @@ class HubFormTests(unittest.TestCase):
 
     def test_slot_doctypes_unchanged(self):
         for d in registry.all_doctypes():
-            if d.id in ("bt31", "bgks39"):
+            if d.id == "bt31":
                 self.assertIsNone(d.manifest().get("form"))
                 self.assertTrue(d.manifest()["slots"])
 

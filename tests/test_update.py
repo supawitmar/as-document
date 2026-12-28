@@ -351,7 +351,7 @@ class ReleaseToolTests(unittest.TestCase):
         self.assertIn("อัปเดตระบบปรับเอกสาร.bat", text)
 
     def test_private_files_and_names_detected(self):
-        self.assertTrue(release.PRIVATE.search("doctypes/bgks39/samples/a.docx"))
+        self.assertTrue(release.PRIVATE.search("doctypes/bt31/samples/a.docx"))
         self.assertTrue(release.PRIVATE.search("doctypes/bt31/data/translations.json"))
         self.assertFalse(release.PRIVATE.search("doctypes/bt31/data/courses.json"))
         names = [m[0] for m in release.PERSON.finditer("ตัวอย่าง นายเอบีซี ดีอีเอฟ")  # allow-name: ชื่อทดสอบ
