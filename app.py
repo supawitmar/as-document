@@ -431,6 +431,10 @@ def form_convert(doctype: str, values: dict, settings: dict) -> dict:
         render.release_stage(stage)
     if out["ok"]:
         remember_form(doctype, values)
+        try:
+            dt.form_saved(form_values(doctype, values))
+        except Exception:                         # ไฟล์บันทึกแล้ว — จำข้อมูลไม่ได้ไม่ถือว่าสร้างไม่สำเร็จ
+            out["notes"] = [*out["notes"], "จำข้อมูลรอบนี้ไว้ไม่ได้ — ไฟล์ที่สร้างใช้ได้ตามปกติ"]
         if dt.ui.get("forms"):                    # ตัวเลือกที่มาจากข้อมูลที่เพิ่งจำ (เช่น รอบที่รวบรวมไว้) ให้หน้าจอเห็นทันที
             out["manifest"] = dt.manifest()
     return out

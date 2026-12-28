@@ -26,7 +26,12 @@ class Fake(DocType):
                     "cut": {"sections": [{"fields": [{"key": "src", "label": "ไฟล์รวม", "type": "file", "fills": True}]}]}}}
 
     def __init__(self):
-        self.seen = []
+        self.seen, self.saved = [], []
+
+    def form_saved(self, values):
+        self.saved.append(values["mode"])
+        if values.get("by") == "พัง":
+            raise OSError("ดิสก์เต็ม")
 
     def inspect(self, path):
         return {"ok": True, "reason": "", "pages": 2}
@@ -117,6 +122,12 @@ class TableFormTests(unittest.TestCase):
         made = len([s for s in self.dt.seen])
         self.assertTrue(app.form_convert(self.dt.id, v, self.settings(format="docx"))["ok"])
         self.assertEqual(len(self.dt.seen), made + 1)          # ตรวจฟอร์มอย่างเดียว ไม่สร้างใหม่
+        self.assertEqual(self.dt.saved, ["cut"])               # ใช้ไฟล์จากตัวอย่างก็ต้องจำรอบ — แต่ดูตัวอย่างเฉย ๆ ไม่จำ
+
+    def test_failed_memory_does_not_fail_the_files(self):
+        r = app.form_convert(self.dt.id, {"mode": "join", "people": [], "by": "พัง"}, self.settings())
+        self.assertTrue(r["ok"])
+        self.assertIn("จำข้อมูลรอบนี้ไว้ไม่ได้", r["notes"][-1])
 
     def test_remember_only_fields_of_the_open_tab(self):
         app.form_convert(self.dt.id, {"mode": "join", "people": [], "by": "สมชาย"}, self.settings())

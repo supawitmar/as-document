@@ -156,6 +156,10 @@ class DocType:
     def preview_form(self, values: dict, options: dict, outdir: Path, log=print) -> dict:
         return self.convert_form(values, options, "both", outdir, log=log)
 
+    def form_saved(self, values: dict) -> None:
+        """hub เรียกหลังบันทึกไฟล์จากฟอร์มสำเร็จทุกครั้ง (รวมเมื่อใช้ไฟล์จากตอนดูตัวอย่างโดยไม่เรียก convert_form)
+        — ที่เดียวสำหรับจำข้อมูลของรอบนี้ อย่าจำใน convert_form / preview_form"""
+
     def fill_form(self, key: str, values: dict) -> dict:
         """ช่องที่ใส่ fills ถูกเลือก/วางไฟล์: คืนค่าที่จะเติมลงฟอร์ม (ดูหัวไฟล์)"""
         return {"values": {}, "notes": [], "error": ""}
