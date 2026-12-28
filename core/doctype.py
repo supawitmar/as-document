@@ -53,6 +53,27 @@ preview(job, ...) -> ผลแบบเดียวกับ convert ของ j
     convert_form(values, options, pdf, outdir, log) -> ผลแบบ 1 รายการของ convert ({'ok','error','notes','outputs'})
     preview_form(values, options, outdir, log)      -> เหมือน convert_form แบบ pdf="both" (ค่าเริ่มต้น)
     prefill_form(path)   -> {'values': {key: ค่า}, 'notes': [...], 'error': ""} — เติมเฉพาะช่องที่อ่านได้
+
+หลายฟอร์มในการ์ดเดียว (แท็บ) + ตาราง + ไฟล์ประกอบ (เช่น cover_sign: รวบรวมไฟล์ / แบ่งไฟล์):
+    ui["modes"] = แท็บ, ui["forms"] = {mode id: ฟอร์มแบบเดียวกับ ui["form"]} — ใช้แทน ui["form"]
+        hub ใส่ values["mode"] = แท็บที่เปิดให้เองทุกครั้งที่เรียก check_form / convert_form / preview_form / fill_form
+        ฟอร์มใส่เพิ่มได้: 'busy_hint' (ข้อความระหว่างทำงาน — ค่าเริ่มต้นพูดถึง Word),
+        'fixed_output' (ข้อความบอกชนิดไฟล์ที่ได้เสมอ — ซ่อนตัวเลือก Word/PDF; outputs ต้องใส่ 'fixed': True)
+    ช่อง type "table":
+        {'key', 'label', 'type': "table", 'rows': จำนวนแถวสูงสุด, 'columns': [{'key', 'label', 'width': "1fr", 'placeholder',
+         'readonly'}], 'files': {'label', 'accept': [".pdf"], 'hint'} (ไม่บังคับ — แต่ละแถวมีไฟล์ 1 ไฟล์
+         วางหลายไฟล์พร้อมกันได้ เข้าแถวตามเลขต้นชื่อไฟล์ 1.pdf … 15.pdf), 'paste_hint'}
+        ค่า = list ของแถว ครบทุกแถวเสมอ (แถวว่างก็ส่ง): {คอลัมน์: ข้อความ, 'file': None | ข้อมูลไฟล์}
+        วางข้อความหลายช่อง/หลายบรรทัด (จาก Excel, Word) -> parse_paste(key, text) -> {'rows': [{คอลัมน์: ข้อความ}], 'notes': []}
+    ช่อง type "file": {'key', 'label', 'type': "file", 'accept', 'hint'} ค่า = None | ข้อมูลไฟล์
+    ข้อมูลไฟล์ที่ประเภทเอกสารได้รับ = {'id', 'name', 'path': Path, **ผลของ inspect(path) ตอนรับไฟล์ เช่น 'pages'}
+        inspect() คืน ok=False + reason = hub ไม่รับไฟล์และแจ้งเหตุผล · ขนาดสูงสุดใช้ max_mb ของประเภทเอกสาร
+    ช่องใดก็ได้ที่ใส่ 'fills': True (file / select): เลือกแล้ว hub เรียก fill_form(key, values)
+        -> {'values': {key: ค่า}, 'notes': [], 'error': ""} แล้วเติมลงฟอร์ม (ค่าของ table = list ของแถว ไม่ต้องครบทุกแถว)
+    check_form: ข้อผิดพลาดของตาราง ใช้ key "<ช่อง>" (ทั้งตาราง) หรือ "<ช่อง>.<แถวเริ่มที่ 0>.<คอลัมน์ หรือ file>"
+    outputs ใส่เพิ่มได้: 'fixed': True (ได้ไฟล์ตามที่สร้าง ไม่ขึ้นกับตัวเลือก Word/PDF — ใส่เฉพาะ docx, เฉพาะ pdf หรือทั้งคู่),
+        'subdir': ชื่อโฟลเดอร์ย่อยในปลายทาง (ใช้เมื่อได้หลายไฟล์)
+    hub อ่าน manifest() ใหม่หลังสร้างเอกสารสำเร็จ — ตัวเลือกของ select ที่มาจากข้อมูลที่จำไว้จึงเป็นปัจจุบัน
 """
 from dataclasses import dataclass, field
 from pathlib import Path
@@ -132,6 +153,18 @@ class DocType:
 
     def preview_form(self, values: dict, options: dict, outdir: Path, log=print) -> dict:
         return self.convert_form(values, options, "both", outdir, log=log)
+
+    def fill_form(self, key: str, values: dict) -> dict:
+        """ช่องที่ใส่ fills ถูกเลือก/วางไฟล์: คืนค่าที่จะเติมลงฟอร์ม (ดูหัวไฟล์)"""
+        return {"values": {}, "notes": [], "error": ""}
+
+    def parse_paste(self, key: str, text: str) -> dict:
+        """ข้อความหลายช่องที่วางลงตาราง key: ค่าเริ่มต้น = แยกด้วยแท็บตามลำดับคอลัมน์"""
+        field = next((f for form in (self.ui.get("forms") or {"": self.ui.get("form") or {}}).values()
+                      for sec in form.get("sections", []) for f in sec.get("fields", []) if f["key"] == key), {})
+        cols = [c["key"] for c in field.get("columns", []) if not c.get("readonly")]
+        return {"rows": [dict(zip(cols, (c.strip() for c in line.split("\t")))) for line in text.splitlines() if line.strip()],
+                "notes": []}
 
     def prefill_form(self, path: Path) -> dict:
         return {"values": {}, "notes": [], "error": "ประเภทเอกสารนี้ไม่รองรับการเติมข้อมูลจากไฟล์"}

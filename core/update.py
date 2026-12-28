@@ -49,7 +49,7 @@ REPO = "supawitmar/as-document"
 BRANCH = "main"
 VERSION_FILE = BASE / "version.json"
 STATE = BASE / ".update"                  # ฉบับที่ติดตั้งครั้งก่อน (base สำหรับรวมข้อมูล) + รายการไฟล์ + รุ่นที่ติดตั้ง
-LOCAL_ONLY = ["settings.json", "converted.json", "outputs.json", "*.bak", "*.damaged", "translations.json", "*/translations.json", "*.migrated",
+LOCAL_ONLY = ["settings.json", "converted.json", "outputs.json", "*.bak", "*.damaged", "translations.json", "*/translations.json", "rounds.json", "*/rounds.json", "*.migrated",
               "*.lnk", "doctypes/*/samples/*", ".update/*", ".git/*", "__pycache__/*", "*/__pycache__/*",
               "assets/example_*", "dist/*"]
 DATA_FILES = ["doctypes/*/data/*.json"]

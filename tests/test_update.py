@@ -353,6 +353,7 @@ class ReleaseToolTests(unittest.TestCase):
     def test_private_files_and_names_detected(self):
         self.assertTrue(release.PRIVATE.search("doctypes/bt31/samples/a.docx"))
         self.assertTrue(release.PRIVATE.search("doctypes/bt31/data/translations.json"))
+        self.assertTrue(release.PRIVATE.search("doctypes/cover_sign/data/rounds.json"))
         self.assertFalse(release.PRIVATE.search("doctypes/bt31/data/courses.json"))
         names = [m[0] for m in release.PERSON.finditer("ตัวอย่าง นายเอบีซี ดีอีเอฟ")  # allow-name: ชื่อทดสอบ
                  if not ({m[1], m[2]} & release.FICTIONAL) and not m[1].startswith(release.NOT_NAME)]
