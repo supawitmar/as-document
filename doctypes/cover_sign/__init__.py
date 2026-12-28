@@ -7,6 +7,7 @@
 
     form.py     หน้าจอ + ตรวจค่า           roster.py  อ่านรายชื่อจากข้อความที่วางและจากใบนำ
     layout.py   รูปแบบใบนำ                pdfs.py    รวม/แบ่ง PDF โดยคงหน้าเดิม
+    review.py   เตือนจุดน่าสงสัยในหน้าลงนาม (อ่านด้วย core/ocr.py)
     rounds.py   รอบที่รวบรวมไว้ในเครื่องนี้   data/      office.json, signers.json (แก้ได้) · rounds.json (เฉพาะเครื่อง)
 ทดสอบจากบรรทัดคำสั่ง: python -m doctypes.cover_sign combine|split ...
 """
@@ -20,7 +21,7 @@ from core.store import JsonFile
 from core.text import safe_stem
 from core.thaidate import parse_date, thai_date
 
-from . import form, layout, pdfs, roster, rounds
+from . import form, layout, pdfs, review, roster, rounds
 
 DATA = Path(__file__).resolve().parent / "data"
 
@@ -126,6 +127,11 @@ class CoverSign(DocType):
             return (self._split if values.get("mode") == "split" else self._combine)(values, Path(outdir), warnings, log)
         except pdfs.BadPdf as e:
             return fail(str(e), warnings)
+
+    def review_form(self, values: dict) -> dict:
+        """อ่านหน้าลงนามที่วางไว้ แล้วเตือนจุดที่ควรเปิดดู (เฉพาะแท็บรวบรวม)"""
+        values = values or {}
+        return {"warnings": {} if values.get("mode") == "split" else review.review(form.rows_of(values))}
 
     def form_saved(self, values: dict) -> None:
         """รวบรวมและบันทึกไฟล์แล้ว -> จำรายชื่อของรอบ ไว้ใช้ตอนแบ่งไฟล์ที่ใบนำเป็นภาพสแกน"""

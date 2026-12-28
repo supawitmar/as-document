@@ -13,10 +13,10 @@ import pymupdf
 ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
-from core import render  # noqa: E402
+from core import ocr, render  # noqa: E402
 from core.doctype import FIX_NOTE  # noqa: E402
 from core.wordbreak import plain_lines  # noqa: E402
-from doctypes.cover_sign import DOCTYPE, layout, load_data, pdfs, roster, rounds  # noqa: E402
+from doctypes.cover_sign import DOCTYPE, layout, load_data, pdfs, review, roster, rounds  # noqa: E402
 
 NAMES = ["SOMCHAI JAIDEE", "SOMYING RAKRIAN", "MANA DEEJAI", "MANEE MEEJAI", "PITI CHUJAI"]
 DATE = "2026-12-18"
@@ -463,6 +463,151 @@ class Paste(Base):
         r = DOCTYPE.parse_paste("students", "\n".join(f"67000{i:02d} AAAA/M SOMCHAI JAIDEE" for i in range(17)))
         self.assertEqual(len(r["rows"]), 15)
         self.assertIn("17", r["notes"][0])
+
+
+TITLE = "EFFECTS OF QUIET PARK WALKING ROUTES ON SLEEP QUALITY IN OFFICE WORKERS"
+
+
+def en_page(name="Mr. Somchai Jaidee,", title=TITLE, committee="Advisory", no="i", date="on 19 November 2026", source="ocr") -> dict:
+    """หน้าลงนามภาษาอังกฤษตามที่ core.ocr อ่านได้ (ชื่อเรื่องตัดบรรทัดกลางเรื่อง)"""
+    words = title.split()
+    rows = [(0.92, 0.06, no), (0.47, 0.10, "Thesis"), (0.47, 0.12, "entitled"),
+            (0.10, 0.14, " ".join(words[:6])), (0.15, 0.16, " ".join(words[6:])),
+            (0.22, 0.21, "was submitted to the Faculty of Graduate Studies, Mahidol University"), (0.41, 0.24, date),
+            (0.37, 0.27, f"Thesis {committee} Committee"), (0.07, 0.36, name), (0.07, 0.38, "Candidate")]
+    return {"source": source, "lines": [{"t": t, "x": x, "y": y} for x, y, t in rows if t]}
+
+
+def th_page(committee="ที่ปรึกษา", no="ก", title="การจัดการขยะในตลาดนัดริมคลอง", date="วันที่ 20 ตุลาคม 2569", shift=False) -> dict:
+    """หน้าภาษาไทยที่มีข้อความจริง — shift: PDF จาก Word ที่รหัสอักษรเลื่อนทั้งชุด (ก = U+00D6)"""
+    rows = [(0.92, 0.04, no), (0.46, 0.10, "วิทยานิพนธ์"), (0.48, 0.12, "เรื่อง"), (0.2, 0.14, title),
+            (0.28, 0.17, "ได้รับการพิจารณาให้นับเป็นส่วนหนึ่งของการศึกษาตามหลักสูตร"), (0.42, 0.22, date),
+            (0.40, 0.26, f"คณะกรรมการ{committee}วิทยานิพนธ์"), (0.1, 0.34, "สมชาย ใจดี,"), (0.1, 0.37, "ผู้วิจัย")]
+    enc = (lambda t: "".join(chr(0xD6 + ord(c) - (0x0E01 if ord(c) <= 0x0E3A else 0x0E05)) if "ก" <= c <= "๎" else c for c in t)) if shift else str
+    return {"source": "text", "lines": [{"t": enc(t), "x": x, "y": y} for x, y, t in rows]}
+
+
+def th_scan(no="n") -> dict:
+    """หน้าภาษาไทยที่เป็นภาพ: ตัวอ่านได้ละตินมั่ว ๆ"""
+    rows = [(0.90, 0.06, no), (0.46, 0.11, "abnqr stw%"), (0.41, 0.23, "{ui 5 abcnuu 2569"), (0.51, 0.38, "Ph.D. (Business)")]
+    return {"source": "ocr", "lines": [{"t": t, "x": x, "y": y} for x, y, t in rows if t]}
+
+
+class Review(Base):
+    """คำเตือนจากการอ่านหน้าลงนาม — ไม่เรียกตัวอ่านจริง"""
+
+    def warn(self, *files, names=("SOMCHAI JAIDEE", "SOMYING RAKRIAN", "MANA DEEJAI")) -> dict:
+        v = self.combine_values(len(files))
+        for row, name in zip(v["students"], names):
+            row["name"] = name
+        read = {row["file"]["path"]: pages for row, pages in zip(v["students"], files)}
+        with mock.patch.object(ocr, "read_pdfs", side_effect=lambda paths: {p: read[p] for p in paths}):
+            return DOCTYPE.review_form(v)["warnings"]
+
+    def pair(self, second=None, **first):
+        return [en_page(**first), en_page(**{"committee": "Examination", "no": "ii", **(second or {})})]
+
+    def test_only_combine_form_asks_for_review(self):
+        forms = DOCTYPE.manifest()["forms"]
+        self.assertTrue(forms["combine"]["review"])
+        self.assertFalse(forms["split"].get("review"))
+        with mock.patch.object(ocr, "read_pdfs", side_effect=AssertionError("ไม่ต้องอ่าน")):
+            self.assertEqual(DOCTYPE.review_form({"mode": "split"}), {"warnings": {}})
+
+    def test_good_file_is_silent(self):
+        self.assertEqual(self.warn(self.pair()), {})
+        self.assertEqual(self.warn([th_page(), th_page("สอบ", "ข")]), {})
+        self.assertEqual(self.warn([th_page(shift=True), th_page("สอบ", "ข", shift=True)]), {})
+        self.assertEqual(self.warn([th_scan(), th_scan("")]), {})
+
+    def test_title_with_an_extra_word(self):
+        w = self.warn(self.pair({"title": "Big " + TITLE.title()}))
+        self.assertEqual(list(w), ["students.0"])
+        self.assertIn("ชื่อเรื่อง", w["students.0"][0])
+        self.assertIn("หน้า 2 มีคำว่า “Big” เกินมา", w["students.0"][0])
+
+    def test_title_with_a_repeated_beginning(self):
+        w = self.warn(self.pair({"title": "Semi Semiannual Survey of Canal Boats"}, title="SEMIANNUAL SURVEY OF CANAL BOATS"))
+        self.assertIn("“Semi”", w["students.0"][0])
+
+    def test_title_with_a_missing_short_word_or_changed_word(self):
+        w = self.warn(self.pair({"title": TITLE.replace("IN OFFICE", "OFFICE")}))
+        self.assertIn("หน้า 1 มีคำว่า “IN” เกินมา", w["students.0"][0])
+        w = self.warn(self.pair({"title": TITLE.replace("SLEEP", "MEMORY")}))
+        self.assertIn("“SLEEP”", w["students.0"][0])
+        self.assertIn("“MEMORY”", w["students.0"][0])
+
+    def test_title_reading_noise_is_not_a_difference(self):
+        for t in (TITLE.replace("ROUTES", "R0UTES"), TITLE.replace("QUALITY", "QUAIITY"), TITLE.replace("QUIET PARK", "QUIETPARK"),
+                  TITLE.replace("PARK WALKING", "PARK-WALKING"), TITLE.replace("WALKING", "WA1KING."), TITLE.replace(" IN ", " fN ")):
+            self.assertEqual(self.warn(self.pair({"title": t})), {}, t)
+
+    def test_title_not_found_is_silent(self):
+        bad = en_page(committee="Examination", no="ii")
+        bad["lines"] = [x for x in bad["lines"] if "submitted" not in x["t"]]
+        self.assertEqual(self.warn([en_page(), bad]), {})
+
+    def test_thai_title(self):
+        w = self.warn([th_page(), th_page("สอบ", "ข", title="การจัดการขยะเปียกในตลาดนัดริมคลอง")])
+        self.assertIn("ชื่อเรื่อง", w["students.0"][0])
+
+    def test_swapped_pages(self):
+        for name, pages in {
+            "อังกฤษ": [en_page(committee="Examination", no="ii"), en_page()],
+            "เลขหน้าอย่างเดียว": [en_page(committee="", no="11"), en_page(committee="", no="i")],
+            "ไทย": [th_page("สอบ", "ข"), th_page()],
+            "ไทยรหัสเลื่อน": [th_page("สอบ", "ข", shift=True), th_page(shift=True)],
+            "ไทยสแกน": [th_scan(""), th_scan("n")],
+        }.items():
+            w = self.warn(pages)
+            self.assertIn("สลับ", w["students.0"][0], name)
+            self.assertEqual(len(w["students.0"]), 1, name)
+
+    def test_letter_n_on_an_english_page_is_not_a_thai_page_number(self):
+        self.assertEqual(self.warn([en_page(committee="", no=""), en_page(committee="", no="n")]), {})
+
+    def test_name_of_another_row(self):
+        a, b = self.pair(), self.pair({"name": "Miss Somying Rakrian"}, name="Miss Somying Rakrian")
+        w = self.warn(b, a)
+        self.assertEqual(set(w), {"students.0", "students.1"})
+        self.assertIn("แถว 2", w["students.0"][0])
+        self.assertIn("แถว 1", w["students.1"][0])
+
+    def test_name_of_someone_not_in_the_table(self):
+        w = self.warn(self.pair({"name": "Piti Chujai,"}, name="Piti Chujai,"))
+        self.assertIn("Piti Chujai", w["students.0"][0])
+
+    def test_name_reading_noise_and_titles_are_silent(self):
+        for n in ("Pol.Capt. Somchai Jaidee,", "Somchal Jaldee", "JAIDEE Somchai", "Asst. Prof. Dr. Somchai Jaidee"):
+            self.assertEqual(self.warn(self.pair({"name": n}, name=n)), {}, n)
+        self.assertEqual(self.warn(self.pair({"name": "Somch. J."}, name="SQM(CHAI")), {})      # ลายเซ็น ไม่ใช่ชื่อพิมพ์
+        self.assertEqual(self.warn(self.pair({"name": "Xqrt Wvbnm"})), {})                       # หน้าหนึ่งตรงแล้ว
+
+    def test_row_without_english_name_is_silent(self):
+        for n in ("", "สมชาย ใจดี"):
+            self.assertEqual(self.warn(self.pair({"name": "Piti Chujai"}, name="Piti Chujai"), names=(n,)), {}, n)
+
+    def test_exam_dates(self):
+        w = self.warn(self.pair({"date": "on 20 November 2026"}))
+        self.assertIn("วันที่", w["students.0"][0])
+        self.assertIn("19 พฤศจิกายน 2569", w["students.0"][0])
+        self.assertIn("20 พฤศจิกายน 2569", w["students.0"][0])
+        for d in ("on November 19, 2026", "on! 19 November 2026", "on", "on 2 Novemb 2026"):
+            self.assertEqual(self.warn(self.pair({"date": d})), {}, d)
+        self.assertIn("วันที่", self.warn([th_page(), th_page("สอบ", "ข", date="วันที่ 21 ตุลาคม 2569")])["students.0"][0])
+
+    def test_unreadable_or_failed_reading_is_silent(self):
+        empty = {"source": "", "lines": []}
+        self.assertEqual(self.warn([empty, empty]), {})
+        self.assertEqual(self.warn([]), {})
+        with mock.patch.object(ocr, "read_pdfs", side_effect=OSError("x")):
+            self.assertEqual(DOCTYPE.review_form(self.combine_values(1)), {"warnings": {}})
+
+    def test_wrong_page_count_is_not_read(self):
+        v = self.combine_values(1)
+        v["students"][0]["file"] = self.sign_file(5, pages=3)
+        with mock.patch.object(ocr, "read_pdfs", side_effect=AssertionError("ไม่ต้องอ่าน")):
+            self.assertEqual(DOCTYPE.review_form(v), {"warnings": {}})
 
 
 class Rounds(Base):

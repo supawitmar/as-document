@@ -34,6 +34,7 @@ FORMS = {
         "idle_hint": "สร้างใบนำด้วย Microsoft Word แล้วรวมกับหน้าลงนามเป็นไฟล์เดียว",
         "busy_hint": "กำลังสร้างใบนำด้วย Microsoft Word แล้วรวมไฟล์ อาจใช้เวลาสักครู่…",
         "fixed_output": "ได้ PDF รวม 1 ไฟล์ และใบนำ Word 1 ไฟล์",
+        "review": True,                      # อ่านหน้าลงนามเบื้องหลัง -> review_form
         "sections": [{"fields": [
             {"key": "date", "label": "วันที่ในใบนำ", "type": "date", "default": "today", "required": True, "width": "half"},
             {"key": "students", "label": "รายชื่อและไฟล์หน้าลงนาม", "type": "table", "required": True, "rows": ROWS,
