@@ -358,6 +358,12 @@ def form_file(doctype: str, v):
     return {**(it.get("info") or {}), "id": iid, "name": it["path"].name, "path": it["path"]}
 
 
+def item_pdf(iid: str):
+    """ไฟล์ PDF ที่รับไว้ในรายการ ให้หน้าจอเปิดดูได้ — path มาจากรายการเท่านั้น (ไม่ใช่ PDF หรือไม่อยู่ในรายการ = None)"""
+    p = (items.get(iid) or {}).get("path")
+    return p if p and p.suffix.lower() == ".pdf" and p.exists() else None
+
+
 def form_values(doctype: str, values: dict) -> dict:
     """ค่าจากหน้าจอ -> ค่าที่ส่งให้ประเภทเอกสาร (เติมข้อมูลไฟล์ของช่อง file และ table)"""
     out = dict(values or {})
@@ -614,8 +620,9 @@ class Handler(BaseHTTPRequestHandler):
             return self._json(init_payload())
         if url.path == "/api/progress":
             return self._json(dict(render.progress))
-        if url.path.startswith("/preview/"):
-            f = preview_files.get(url.path.split("/")[2], ("", None))[1]      # /preview/<รหัส>/<ชื่อไฟล์>.pdf
+        if url.path.startswith(("/preview/", "/file/")):      # /preview/<รหัสลิงก์>/<ชื่อ>.pdf · /file/<รหัสรายการ>/<ชื่อ>.pdf
+            key = url.path.split("/")[2]
+            f = item_pdf(key) if url.path.startswith("/file/") else preview_files.get(key, ("", None))[1]
             if not f or not f.exists():
                 return self._json({"error": "not found"}, 404)
             return self._send(200, f.read_bytes(), "application/pdf",

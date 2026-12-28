@@ -178,7 +178,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .zone .zi { color: var(--muted); display: grid; }
 .zone .zt b { display: block; font-weight: 600; font-size: 14.5px; }
 .zone .zt span { color: var(--muted); font-size: 13px; }
-.zone .btn { margin-left: auto; }
+.zone .btn { margin-left: auto; } .zone .btn + .btn { margin-left: 0; }
 .zone.over { border-color: var(--c); transform: scale(1.005); }
 @media (max-width: 640px) {
   .zone { flex-direction: column; text-align: center; } .zone .btn { margin: 0; }
@@ -270,6 +270,9 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .fpick .p { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .fpick .add { border: 1px dashed var(--line); border-radius: 8px; padding: 5px 10px; color: var(--muted); background: none; font-size: 12.5px; white-space: nowrap; }
 .fpick .add:hover { color: var(--c); border-color: var(--c); }
+.fpick .view { display: flex; align-items: center; gap: 5px; min-width: 0; padding: 4px 4px 4px 0; border-radius: 6px; text-align: left; }
+.fpick .view svg { color: var(--c); }
+.fpick .view:hover .n { color: var(--c); text-decoration: underline; text-underline-offset: 3px; }
 .fpick .x-btn { width: 22px; height: 26px; margin-left: auto; flex: none; }
 .zone.has .zi { color: var(--c); }
 @container (max-width: 560px) { .ftr { gap: 4px; padding: 5px 6px; } .ftr input { padding: 4px 5px; } }
@@ -424,6 +427,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .pv-notes { padding: 8px 20px 0; }
 .modal-f { display: flex; align-items: center; gap: 12px; padding: 12px 16px 12px 20px; border-top: 1px solid var(--line); }
 .modal-f .hint { margin: 0; flex: 1; text-align: left; }
+.modal-f .btn:disabled { opacity: .45; cursor: not-allowed; }
 @media (max-width: 640px) { .modal-f { flex-wrap: wrap; } .modal-f .hint { flex-basis: 100%; } }
 @media (max-width: 640px) { .modal { padding: 0; } .modal-box { height: 100vh; border-radius: 0; }
   .modal-h { flex-wrap: wrap; } .pv-tabs { order: 3; width: 100%; overflow-x: auto; } }
@@ -558,6 +562,8 @@ main { display: flex; flex-direction: column; gap: 20px; }
     </div>
     <div class="modal-f">
       <div class="hint" id="pvHint"></div>
+      <button class="btn btn-outline" id="pvPrev" hidden>ก่อนหน้า</button>
+      <button class="btn btn-outline" id="pvNext" hidden>ถัดไป</button>
       <button class="btn btn-outline" id="pvClose">ปิด</button>
     </div>
   </div>
@@ -890,6 +896,7 @@ const pickInput = (f, attr, multi) => `<input type="file" hidden ${attr} accept=
 function fileZoneHtml(f, v) {
   return `<div class="zone${v ? " has" : " big"}" data-fzone="${esc(f.key)}"><span class="zi">${icon(v ? "pdf" : "upload", 22)}</span>
     <div class="zt"><b>${v ? esc(v.name) + pagesText(v) : esc(f.zone_title || "ลากไฟล์มาวางที่นี่")}</b><span>${esc(v ? "วางไฟล์ใหม่ที่นี่เพื่อเปลี่ยน" : f.zone_hint || acceptOf(f).join(" "))}</span></div>
+    ${v ? `<button class="btn btn-outline" data-fview="${esc(f.key)}">${icon("eye", 17)}ดูไฟล์</button>` : ""}
     <button class="btn btn-outline" data-fpick>${icon("plus", 17)}${v ? "เปลี่ยนไฟล์" : "เลือกไฟล์"}</button>${pickInput(f, `data-ffile="${esc(f.key)}"`)}</div>`;
 }
 function tableHtml(f, v) {
@@ -911,7 +918,7 @@ function tableHtml(f, v) {
     + `<button class="rows-all" data-rows-all="${esc(f.key)}">แสดงครบ ${f.rows} แถว</button></div>`;
 }
 const rowFileHtml = (f, x, i) => x
-  ? `${icon("pdf", 15)}<span class="n" title="${esc(x.name + pagesText(x))}">${esc(x.name)}</span><span class="p">${esc(pagesText(x).slice(3))}</span><button class="x-btn" data-fdrop="${esc(f.key)}|${i}" title="เอาไฟล์ออก" aria-label="เอาไฟล์แถว ${i + 1} ออก">${icon("x", 14)}</button>`
+  ? `<button class="view" data-fview="${esc(f.key)}|${i}" title="ดูไฟล์ ${esc(x.name + pagesText(x))}">${icon("eye", 15)}<span class="n">${esc(x.name)}</span><span class="p">${esc(pagesText(x).slice(3))}</span></button><button class="x-btn" data-fdrop="${esc(f.key)}|${i}" title="เอาไฟล์ออก" aria-label="เอาไฟล์แถว ${i + 1} ออก">${icon("x", 14)}</button>`
   : `<button class="add" data-fpick aria-label="เลือกไฟล์แถว ${i + 1}">เลือกไฟล์</button>${pickInput(f, `data-ffile="${esc(f.key)}" data-row-no="${i}"`)}`;
 // ช่องที่รอช่องอื่นก่อน (needs) เช่น รายชื่อขึ้นหลังวางไฟล์
 const fieldOpen = (f, values) => fieldShown(f, values) && (!f.needs || !!values[f.needs]);
@@ -1530,6 +1537,7 @@ main.addEventListener("click", async (e) => {
     } else if (b.dataset.open) await api("/api/open", { path: b.dataset.open });
     else if (b.dataset.reveal) await api("/api/reveal", { path: b.dataset.reveal });
     else if (b.dataset.preview) await openPreview(b.dataset.preview);
+    else if (b.dataset.fview) viewFile(b.dataset.fview);
     else if ("fpreview" in b.dataset) await openFormPreview();
     else if ("fclear" in b.dataset) clearForm();
     else if (b.dataset.paste) await pasteButton(b.dataset.paste);
@@ -1605,7 +1613,9 @@ function pvMessage(html, err) {
 let pvBack = "";
 function showPreviewBox() {
   const el = document.activeElement;
-  if ($("pv").hidden) pvBack = el && el.dataset && el.dataset.preview ? `[data-preview="${el.dataset.preview}"]` : "[data-fpreview]";
+  if ($("pv").hidden) pvBack = el?.dataset?.preview ? `[data-preview="${el.dataset.preview}"]`
+    : el?.dataset?.fview ? `[data-fview="${CSS.escape(el.dataset.fview)}"]` : "[data-fpreview]";
+  $("pvPrev").hidden = $("pvNext").hidden = true;      // ใช้เฉพาะตอนดูไฟล์ที่วางไว้ (viewFile)
   $("pv").hidden = false;
   $("app").inert = true;
 }
@@ -1644,6 +1654,30 @@ async function openPreview(id) {
     if (seq === pvSeq) pvMessage(`${icon("alert", 28)}<div>สร้างตัวอย่างไม่สำเร็จ: ${esc(e.message)}</div>`, true);
   }
 }
+// ดูไฟล์ที่วางไว้ในฟอร์ม (ช่องไฟล์ "key" หรือแถวของตาราง "key|แถว") — ตารางเลื่อนไปแถวถัดไปได้โดยไม่ต้องปิด
+let pvRows = [], pvAt = 0;
+function viewFile(ref) {
+  const [key, i] = ref.split("|"), f = fieldOf(key), v = formState().values[key];
+  const row = i == null ? null : v[i], x = row ? row.file : v;
+  if (!x) return;
+  pvSeq++;
+  showPreviewBox();
+  pvRows = row ? v.map((r, n) => (r.file ? `${key}|${n}` : "")).filter(Boolean) : [];
+  pvAt = pvRows.indexOf(ref);
+  const who = row ? f.columns.filter((c) => !c.readonly).map((c) => row[c.key]).filter(Boolean).join(" ") : "";
+  $("pvSub").textContent = (row ? `แถว ${Number(i) + 1} · ${who || "ยังไม่ได้ใส่ชื่อ"} · ` : "") + x.name + pagesText(x);
+  $("pvHint").textContent = row ? "ตรวจว่าไฟล์ตรงกับชื่อในแถวนี้" : "";
+  $("pvTabs").hidden = true;
+  $("pvNotes").innerHTML = "";
+  $("pvPrev").hidden = $("pvNext").hidden = pvRows.length < 2;
+  $("pvPrev").disabled = pvAt <= 0;
+  $("pvNext").disabled = pvAt >= pvRows.length - 1;
+  pvShow({ url: `/file/${encodeURIComponent(x.id)}/${encodeURIComponent(x.name)}` });
+  if ($("pv").contains(document.activeElement) && !document.activeElement.disabled) return;
+  (pvRows.length > 1 && !$("pvNext").disabled ? $("pvNext") : $("pvClose")).focus();
+}
+$("pvPrev").onclick = () => viewFile(pvRows[pvAt - 1]);
+$("pvNext").onclick = () => viewFile(pvRows[pvAt + 1]);
 async function openFormPreview() {
   const d = dt(), fs = formState(d);
   fs.tried = true;

@@ -89,6 +89,17 @@ class TableFormTests(unittest.TestCase):
         self.assertNotIn("extra", v[0])
         self.assertIsNone(v[1]["file"])
 
+    def test_only_listed_pdf_can_be_viewed(self):
+        self.assertEqual(app.item_pdf(self.fid), self.file.resolve())
+        for bad in ("", "ไม่มีจริง", "..", str(self.file)):
+            self.assertIsNone(app.item_pdf(bad))
+        doc = self.tmp / "a.docx"
+        doc.write_bytes(b"x")
+        with mock.patch.dict(app.items, {"d1": {**app.items[self.fid], "path": doc}}):
+            self.assertIsNone(app.item_pdf("d1"))
+        self.file.unlink()
+        self.assertIsNone(app.item_pdf(self.fid))
+
     def test_file_of_another_doctype_is_not_used(self):
         app.items[self.fid]["doctype"] = "bt31"
         self.assertIsNone(app.form_values(self.dt.id, {"mode": "cut", "src": {"id": self.fid}})["src"])
