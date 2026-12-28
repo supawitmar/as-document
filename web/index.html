@@ -226,23 +226,26 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .ff .fe { font-size: 12px; color: var(--err); }
 .ff.err input, .ff.err select, .ff.err textarea { border-color: var(--err); background: var(--err-soft); }
 .ff .fo { margin-top: 6px; }
+.fdate { display: flex; align-items: center; gap: 8px; }
+.fdate input { flex: 0 1 150px; min-width: 126px; } .fdate .thd { font-size: 13px; font-weight: 600; white-space: nowrap; }
 /* ช่องไฟล์และตารางในฟอร์ม (type: file / table) — แต่ละแถว: ลำดับ, คอลัมน์ข้อความ, ไฟล์ */
-.ft { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; }
+.ft { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; container-type: inline-size; }
+@container (max-width: 650px) { .fpick .p { display: none; } }      /* แคบ: เหลือที่ให้ชื่อคน — จำนวนหน้าดูได้เมื่อชี้ที่ชื่อไฟล์ */
 .ftr { display: grid; gap: 6px; align-items: center; padding: 5px 8px; border-top: 1px solid var(--line); }
 .ftr.h { border-top: 0; background: var(--card-soft); font-size: 12px; font-weight: 600; color: var(--muted); padding: 7px 8px; }
 .ftr .no { text-align: right; color: var(--muted); font-size: 13px; font-variant-numeric: tabular-nums; }
 .ftr.h .no { font-size: 12px; } .ftr.h span:not(.no) { padding-left: 9px; }
-.ftr input { padding: 4px 8px; border-radius: 8px; }
+.ftr input { padding: 4px 8px; border-radius: 8px; font-size: 13px; }
 .ftr input[readonly] { background: transparent; border-color: transparent; color: var(--muted); }
 .ftr .bad { border-color: var(--err) !important; background: var(--err-soft); }
 .ftr .re { grid-column: 2 / -1; font-size: 12px; color: var(--err); }
 .ftr.over { background: var(--c-soft); }
-.fpick { display: flex; align-items: center; gap: 6px; min-width: 0; font-size: 13px; }
+.fpick { display: flex; align-items: center; gap: 4px; min-width: 0; font-size: 13px; }
 .fpick .n { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .fpick .p { color: var(--muted); font-size: 12px; white-space: nowrap; }
 .fpick .add { border: 1px dashed var(--line); border-radius: 8px; padding: 5px 10px; color: var(--muted); background: none; font-size: 12.5px; white-space: nowrap; }
 .fpick .add:hover { color: var(--c); border-color: var(--c); }
-.fpick .x-btn { width: 26px; height: 26px; margin-left: auto; flex: none; }
+.fpick .x-btn { width: 22px; height: 26px; margin-left: auto; flex: none; }
 .zone.has .zi { color: var(--c); }
 @media (max-width: 760px) { .ftr { grid-template-columns: 26px 1fr 1fr !important; } .ftr.h { display: none; } .ftr .tw { grid-column: 2 / -1; } }
 .factions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
@@ -815,6 +818,9 @@ function formErrors(d = dt()) {
   return errs;
 }
 const formReady = (d = dt()) => !!d.form && !Object.keys(formErrors(d)).length && !!formState(d).check;
+// ช่องวันที่ของเบราว์เซอร์แสดงตามภาษาเครื่อง (อาจเป็น เดือน/วัน/ปี ค.ศ.) — กำกับวันที่ไทยไว้ข้างช่อง กันเลือกผิด
+const TH_MONTHS = "มกราคม กุมภาพันธ์ มีนาคม เมษายน พฤษภาคม มิถุนายน กรกฎาคม สิงหาคม กันยายน ตุลาคม พฤศจิกายน ธันวาคม".split(" ");
+const thaiDate = (v) => { const m = String(v || "").match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? `${+m[3]} ${TH_MONTHS[m[2] - 1]} ${+m[1] + 543}` : ""; };
 function fieldHtml(f, v, shown = true) {
   const id = "ff_" + f.key;
   let input;
@@ -831,6 +837,7 @@ function fieldHtml(f, v, shown = true) {
       + (f.allow_other ? `<input class="fo" data-ff-other="${esc(f.key)}" value="${esc(other ? v : "")}" placeholder="พิมพ์เอง"${other ? "" : " hidden"}>` : "");
   } else {
     input = `<input id="${id}" data-ff="${esc(f.key)}" type="${f.type === "date" ? "date" : "text"}" value="${esc(v)}" placeholder="${esc(f.placeholder || "")}" spellcheck="false">`;
+    if (f.type === "date") input = `<div class="fdate">${input}<span class="thd" aria-live="polite">${esc(thaiDate(v))}</span></div>`;
   }
   return `<div class="ff w-${esc(f.width || "full")}" data-ffw="${esc(f.key)}"${shown ? "" : " hidden"}><label class="fl"${["table", "file"].includes(f.type) ? "" : ` for="${id}"`}>${esc(f.label)}${f.required ? "<i>*</i>" : ""}</label>${input}`
     + `${f.hint ? `<span class="fh">${esc(f.hint)}</span>` : ""}<span class="fe" hidden></span></div>`;
@@ -859,7 +866,7 @@ function tableHtml(f, v) {
       + `<span class="re" hidden></span></div>`).join("") + `</div>`;
 }
 const rowFileHtml = (f, x, i) => x
-  ? `${icon("pdf", 15)}<span class="n" title="${esc(x.name)}">${esc(x.name)}</span><span class="p">${esc(pagesText(x).slice(3))}</span><button class="x-btn" data-fdrop="${esc(f.key)}|${i}" title="เอาไฟล์ออก" aria-label="เอาไฟล์แถว ${i + 1} ออก">${icon("x", 14)}</button>`
+  ? `${icon("pdf", 15)}<span class="n" title="${esc(x.name + pagesText(x))}">${esc(x.name)}</span><span class="p">${esc(pagesText(x).slice(3))}</span><button class="x-btn" data-fdrop="${esc(f.key)}|${i}" title="เอาไฟล์ออก" aria-label="เอาไฟล์แถว ${i + 1} ออก">${icon("x", 14)}</button>`
   : `<button class="add" data-fpick aria-label="เลือกไฟล์แถว ${i + 1}">เลือกไฟล์</button>${pickInput(f, `data-ffile="${esc(f.key)}" data-row-no="${i}"`)}`;
 const fieldOf = (key) => formFields().find((f) => f.key === key);
 // วาดฟอร์มใหม่ทั้งใบ โดยไม่ให้หน้ากระโดด (ใช้เมื่อค่าหลายช่องเปลี่ยนพร้อมกัน)
@@ -983,6 +990,7 @@ function renderFormState() {
     const w = document.querySelector(`[data-ffw="${CSS.escape(f.key)}"]`);
     if (!w) continue;
     w.hidden = !fieldShown(f, fs.values);
+    if (f.type === "date") w.querySelector(".thd").textContent = thaiDate(fs.values[f.key]);
     const show = errs[f.key] && (fs.tried || fs.touched.has(f.key));
     if (f.type === "table") renderTableErrors(f, fs, errs);
     else if (f.type !== "file") {
