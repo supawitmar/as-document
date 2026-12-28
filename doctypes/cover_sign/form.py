@@ -14,7 +14,6 @@ from .roster import ROWS, plain
 
 COLS = ("sid", "prog", "name")
 STEM = "เสนอลงนามหน้าปกรูปเล่มอิเล็กทรอนิกส์"
-PASTE = "วางรายชื่อจาก Excel หรือ Word ได้ทั้งชุด (คลิกช่องแรกแล้ว Ctrl+V) — ระบบแยกรหัส หลักสูตร และชื่อให้เอง"
 _COLUMNS = [
     {"key": "sid", "label": "รหัส", "width": "0.73fr", "placeholder": "6700001"},
     {"key": "prog", "label": "หลักสูตร", "width": "0.74fr", "placeholder": "AAAA/M"},
@@ -29,45 +28,40 @@ MODES = [
 FORMS = {
     "combine": {
         "title": "รวบรวมไฟล์เสนอลงนาม",
-        "desc": "กรอกรายชื่อและวางไฟล์หน้าลงนามของแต่ละคน (คนละ 2 หน้า) — ได้ไฟล์ PDF รวมที่มีใบนำเป็นหน้าแรก และใบนำ Word ไว้แก้ต่อ",
+        "desc": "ได้ PDF เดียวพร้อมเสนอ มีใบนำเป็นหน้าแรก และใบนำ Word ไว้แก้ต่อ",
         "submit_label": "รวบรวมไฟล์",
         "clear_label": "ล้างฟอร์ม",
         "idle_hint": "สร้างใบนำด้วย Microsoft Word แล้วรวมกับหน้าลงนามเป็นไฟล์เดียว",
         "busy_hint": "กำลังสร้างใบนำด้วย Microsoft Word แล้วรวมไฟล์ อาจใช้เวลาสักครู่…",
         "fixed_output": "ได้ PDF รวม 1 ไฟล์ และใบนำ Word 1 ไฟล์",
-        "sections": [
-            {"title": "ใบนำ", "fields": [
-                {"key": "date", "label": "วันที่ในใบนำ", "type": "date", "default": "today", "required": True, "width": "half",
-                 "hint": "ใช้ในใบนำและชื่อไฟล์"}]},
-            {"title": "รายชื่อและไฟล์หน้าลงนาม", "fields": [
-                {"key": "students", "label": f"นักศึกษา (ไม่เกิน {ROWS} คน)", "type": "table", "required": True, "rows": ROWS,
-                 "columns": _COLUMNS, "paste_hint": PASTE,
-                 "files": {"label": "วางไฟล์หน้าลงนามพร้อมกันได้ทุกไฟล์", "accept": [".pdf"],
-                           "hint": f"ตั้งชื่อ 1.pdf … {ROWS}.pdf ตามลำดับรายชื่อ · ไฟล์ละ 2 หน้า"}}]},
-        ],
+        "sections": [{"fields": [
+            {"key": "date", "label": "วันที่ในใบนำ", "type": "date", "default": "today", "required": True, "width": "half"},
+            {"key": "students", "label": "รายชื่อและไฟล์หน้าลงนาม", "type": "table", "required": True, "rows": ROWS,
+             "columns": _COLUMNS,
+             "paste": {"label": "วางรายชื่อจาก Excel", "hint": "คัดลอกรหัส หลักสูตร และชื่อ แล้วกดที่นี่"},
+             "files": {"label": "วางไฟล์หน้าลงนาม", "accept": [".pdf"], "hint": f"ลาก 1.pdf ถึง {ROWS}.pdf มาวางพร้อมกัน"}},
+        ]}],
     },
     "split": {
         "title": "แบ่งไฟล์ที่ลงนามแล้ว",
-        "desc": "วางไฟล์รวมที่ลงนามแล้ว ระบบอ่านรายชื่อจากใบนำ แล้วแยกเป็นไฟล์ละ 1 คน ตั้งชื่อตามรหัสนักศึกษา (ไม่รวมใบนำ)",
+        "desc": "แยกเป็นคนละไฟล์ ตั้งชื่อตามรหัสนักศึกษา ไม่รวมใบนำ",
         "submit_label": "แบ่งไฟล์",
         "clear_label": "ล้างฟอร์ม",
         "idle_hint": "ไม่ใช้ Microsoft Word — แยกหน้าจากไฟล์ PDF โดยตรง ใช้เวลาไม่กี่วินาที",
         "busy_hint": "กำลังแบ่งไฟล์…",
         "fixed_output": "ได้ PDF คนละ 1 ไฟล์ (2 หน้า) ในโฟลเดอร์ย่อย",
-        "sections": [
-            {"title": "ไฟล์ที่ลงนามแล้ว", "fields": [
-                {"key": "signed", "label": "ไฟล์รวมที่ลงนามแล้ว", "type": "file", "accept": [".pdf"], "required": True, "fills": True,
-                 "hint": "หน้า 1 = ใบนำ แล้วต่อด้วยคนละ 2 หน้าตามลำดับในใบนำ"},
-                {"key": "round", "label": "หรือใช้รายชื่อจากรอบที่รวบรวมไว้ในเครื่องนี้", "type": "select", "required": False,
-                 "fills": True, "options": [], "hint": "ใช้เมื่อใบนำเป็นภาพสแกน ระบบอ่านรายชื่อไม่ได้ — จำไว้ 20 รอบล่าสุด"}]},
-            {"title": "ตรวจรายชื่อก่อนแบ่ง", "fields": [
-                {"key": "students", "label": "นักศึกษาตามลำดับในใบนำ", "type": "table", "required": True, "rows": ROWS,
-                 "columns": [*_COLUMNS, {"key": "pages", "label": "หน้า", "width": "0.6fr", "readonly": True}],
-                 "paste_hint": PASTE}]},
-        ],
+        "sections": [{"fields": [
+            {"key": "signed", "label": "ไฟล์ที่ลงนามแล้ว", "type": "file", "accept": [".pdf"], "required": True, "fills": True,
+             "zone_title": "ลากไฟล์ที่คณบดีลงนามแล้วมาวางที่นี่",
+             "zone_hint": "PDF รวมที่มีใบนำเป็นหน้าแรก ระบบอ่านรายชื่อให้เอง"},
+            {"key": "students", "label": "ตรวจรายชื่อก่อนแบ่ง", "type": "table", "required": True, "rows": ROWS, "needs": "signed",
+             "columns": [*_COLUMNS, {"key": "pages", "label": "หน้า", "width": "0.6fr", "readonly": True}]},
+            {"key": "round", "label": "อ่านใบนำไม่ได้ ให้ใช้รายชื่อจากรอบที่รวบรวมไว้", "type": "select", "required": False,
+             "fills": True, "needs": "signed", "options": []},
+        ]}],
     },
 }
-LABELS = {f["key"]: f["label"] for form in FORMS.values() for s in form["sections"] for f in s["fields"]}
+LABELS = {"date": "วันที่ในใบนำ", "students": "รายชื่อ"}
 
 
 def clean_row(r) -> dict:
