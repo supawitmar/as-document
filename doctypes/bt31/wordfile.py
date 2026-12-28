@@ -6,6 +6,7 @@
     "export"     ไฟล์ Export จากระบบที่ถูกบันทึกเป็น .docx (Save As) — โครงเป็นหนังสือ (มีผู้รับ + ตารางวิชา) แต่ยังไม่ได้จัด
                  → แปลงเป็น HTML แบบไฟล์ที่ Word บันทึก (as_export) แล้วจัดรูปแบบเหมือนไฟล์ Export
     "other"      ไฟล์ Word อื่น → แปลงเป็น PDF ตามต้นฉบับ
+    "unsupported" หนังสือ บฑกศ.39 (ถอดออกจากโปรแกรมแล้ว) → inspect ปฏิเสธ convert ไม่สร้างไฟล์ ทั้งไฟล์ดิบและไฟล์ที่จัดแล้ว
 ทุกแบบต่อตารางสอนท้าย PDF ได้เหมือนหนังสืออื่น
 """
 import hashlib
@@ -25,6 +26,10 @@ NOTE = "แปลงจากไฟล์ Word ตามต้นฉบับ (�
 EXPORT_NOTE = "ไฟล์ Export ที่บันทึกเป็น .docx (ยังไม่ได้จัดรูปแบบ) — จัดรูปแบบให้ตามมาตรฐาน"
 CACHE = Path(tempfile.gettempdir()) / "fixletters_docx"      # HTML ที่แปลงจาก .docx (ใช้กับตัวอ่านไฟล์ Export)
 FORMATTED_SHARE = 0.5      # สัดส่วนข้อความที่เป็นฟอนต์ TH Sarabun ขั้นต่ำ ที่ถือว่าระบบจัดรูปแบบแล้ว
+# หนังสือ บฑกศ.39 (ผู้ทำหน้าที่ฯ หัวข้อวิทยานิพนธ์) มีวลีนี้ หนังสืออาจารย์พิเศษไม่มี — เทียบโดยไม่สนช่องว่าง/การขึ้นบรรทัด
+# (ไม่ใช้ชื่อไฟล์ หรือคำว่า "วิทยานิพนธ์" อย่างเดียว เพราะหนังสืออาจารย์พิเศษมีได้)
+UNSUPPORTED_MARK = "ผู้ทำหน้าที่เพื่อให้ได้มาซึ่งหัวข้อ"
+UNSUPPORTED_REASON = "เป็นหนังสือ บฑกศ.39 — โปรแกรมไม่รองรับเอกสารนี้แล้ว"
 
 
 def is_word_file(path: Path) -> bool:
@@ -83,8 +88,15 @@ def as_export(path: Path) -> Path:
     return out
 
 
+def unsupported(lines: list) -> bool:
+    """ข้อความในไฟล์ (ย่อหน้า) เป็นหนังสือที่โปรแกรมไม่รองรับแล้ว (บฑกศ.39)"""
+    return UNSUPPORTED_MARK in re.sub(r"\s+", "", "".join(lines))
+
+
 def classify(path: Path) -> str:
-    """'formatted' | 'export' | 'other' (ดูหัวไฟล์)"""
+    """'formatted' | 'export' | 'other' | 'unsupported' (ดูหัวไฟล์)"""
+    if unsupported(paragraphs(Path(path))):
+        return "unsupported"
     xml = _xml(Path(path))
     if th_sarabun_share(xml) >= FORMATTED_SHARE:
         return "formatted"
@@ -113,6 +125,8 @@ def inspect(path: Path) -> dict:
         return {"ok": False, "kind": "", "kind_code": "", "lang": "", "to": "", "reason": f"เปิดไฟล์ Word ไม่ได้: {e}"}
     if not lines:
         return {"ok": False, "kind": "", "kind_code": "", "lang": "", "to": "", "reason": "ไฟล์ Word ไม่มีข้อความ"}
+    if unsupported(lines):
+        return {"ok": False, "kind": "", "kind_code": "", "lang": "", "to": "", "reason": UNSUPPORTED_REASON}
     text = " ".join(lines)
     lang = detect_lang(text) or "th"
     head = " ".join(lines[:12])              # หัวหนังสือ (เรื่อง / Subject)
