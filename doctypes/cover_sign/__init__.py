@@ -15,7 +15,7 @@ import tempfile
 from pathlib import Path
 
 from core import render
-from core.doctype import DocType
+from core.doctype import FIX_NOTE, DocType
 from core.store import JsonFile
 from core.text import safe_stem
 from core.thaidate import parse_date, thai_date
@@ -98,15 +98,15 @@ class CoverSign(DocType):
         if not people:
             why = ("ใบนำ (หน้า 1) เป็นภาพสแกน ระบบอ่านรายชื่อไม่ได้" if not cover["text"]
                    else "ไม่พบรายชื่อในหน้า 1 — ไฟล์นี้อาจไม่มีใบนำเป็นหน้าแรก")
-            return self._filled(current, file, [f"{why} — เลือกรอบที่รวบรวมไว้ หรือวางรายชื่อเองตามลำดับในใบนำ"
+            return self._filled(current, file, [f"{FIX_NOTE}{why} — เลือกรอบที่รวบรวมไว้ หรือวางรายชื่อเองตามลำดับในใบนำ"
                                                 + (" (ตารางยังเป็นรายชื่อเดิม ตรวจว่าตรงกับไฟล์นี้)" if current else "")])
         notes = [f"อ่านรายชื่อจากใบนำได้ {sum(1 for p in people if p['sid'])} คน"
                  + (f" · ใบนำลงวันที่ {thai_date(parse_date(cover['date']))}" if cover["date"] else "")]
         gaps = [str(n) for n, p in enumerate(people, 1) if not p["sid"]]
         if gaps:
-            notes.append(f"อ่านลำดับ {', '.join(gaps)} ในใบนำไม่ได้ — กรอกเองในแถวนั้น")
+            notes.append(f"{FIX_NOTE}อ่านลำดับ {', '.join(gaps)} ในใบนำไม่ได้ — กรอกเองในแถวนั้น")
         if len(people) > roster.ROWS:
-            notes.append(f"ใบนำมี {len(people)} คน แต่ระบบรับได้ครั้งละ {roster.ROWS} คน")
+            notes.append(f"{FIX_NOTE}ใบนำมี {len(people)} คน แต่ระบบรับได้ครั้งละ {roster.ROWS} คน")
         return self._filled(people, file, notes)
 
     @staticmethod

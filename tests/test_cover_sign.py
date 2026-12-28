@@ -14,6 +14,7 @@ ROOT = Path(__file__).resolve().parent.parent
 sys.path.insert(0, str(ROOT))
 
 from core import render  # noqa: E402
+from core.doctype import FIX_NOTE  # noqa: E402
 from core.wordbreak import plain_lines  # noqa: E402
 from doctypes.cover_sign import DOCTYPE, layout, load_data, pdfs, roster, rounds  # noqa: E402
 
@@ -115,6 +116,12 @@ class Manifest(Base):
         for x in [m, *m["modes"]]:
             self.assertRegex(icons, rf"(?m)^  {x['icon']}: '<")
         json.dumps(m)
+
+    def test_hints_say_whether_word_is_used(self):
+        forms = DOCTYPE.manifest()["forms"]
+        self.assertIn("ไม่ใช้ Microsoft Word", forms["split"]["idle_hint"])
+        self.assertIn("Microsoft Word", forms["combine"]["idle_hint"])
+        self.assertTrue(all(f["busy_hint"] for f in forms.values()))
 
     def test_round_options_follow_saved_rounds(self):
         def options():
@@ -321,6 +328,7 @@ class Fill(Base):
         blank = make_pdf(self.tmp / "blank.pdf", [("", (595, 842), 0)])
         r = DOCTYPE.fill_form("signed", self.split_values(self.signed(2, cover=blank), []))
         self.assertFalse(any(x["sid"] or x["name"] for x in r["values"].get("students", [])))
+        self.assertTrue(r["notes"][0].startswith(FIX_NOTE))
         self.assertIn("สแกน", r["notes"][0])
         self.assertIn("รอบ", r["notes"][0])
 
@@ -328,6 +336,12 @@ class Fill(Base):
         blank = make_pdf(self.tmp / "blank.pdf", [("", (595, 842), 0)])
         r = DOCTYPE.fill_form("signed", self.split_values(self.signed(2, cover=blank), [person(0), person(1)]))
         self.assertEqual([x["name"] for x in r["values"]["students"][:2]], NAMES[:2])
+
+    def test_unreadable_number_on_cover_must_be_fixed_but_good_reading_is_only_a_note(self):
+        people = [{**person(i), "no": i + 1} for i in (0, 2)]
+        r = DOCTYPE.fill_form("signed", self.split_values(self.signed(3, cover=cover_pdf(self.tmp / "c.pdf", people)), []))
+        self.assertEqual([n.startswith(FIX_NOTE) for n in r["notes"]], [False, True])
+        self.assertIn("ลำดับ 2", r["notes"][1])
 
     def test_round_fills_table(self):
         rounds.remember(DATE, [person(0), person(1)])
