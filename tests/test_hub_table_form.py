@@ -100,6 +100,12 @@ class TableFormTests(unittest.TestCase):
         self.file.unlink()
         self.assertIsNone(app.item_pdf(self.fid))
 
+    def test_review_gets_real_files_and_sends_only_warnings(self):
+        self.assertEqual(app.form_review(self.dt.id, {"mode": "join"}), {"warnings": {}})
+        self.dt.review_form = lambda v: {"warnings": {"people.0": [v["people"][0]["file"]["path"].name], "people.1": []}}
+        r = app.form_review(self.dt.id, {"mode": "join", "people": [{"sid": "1", "file": {"id": self.fid}}]})
+        self.assertEqual(r, {"warnings": {"people.0": ["1.pdf"]}})
+
     def test_file_of_another_doctype_is_not_used(self):
         app.items[self.fid]["doctype"] = "bt31"
         self.assertIsNone(app.form_values(self.dt.id, {"mode": "cut", "src": {"id": self.fid}})["src"])

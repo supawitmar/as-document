@@ -469,6 +469,12 @@ def form_fill(doctype: str, key: str, values: dict) -> dict:
     return {"values": r.get("values") or {}, "notes": r.get("notes") or [], "error": r.get("error") or ""}
 
 
+def form_review(doctype: str, values: dict) -> dict:
+    """จุดที่ควรดูในไฟล์ที่วาง — เตือนอย่างเดียว ตรวจไม่ได้ก็ไม่ขวางงาน"""
+    r = registry.get(doctype).review_form(form_values(doctype, values))
+    return {"warnings": {k: [str(m) for m in v] for k, v in (r.get("warnings") or {}).items() if v}}
+
+
 def form_paste(doctype: str, key: str, text: str) -> dict:
     r = registry.get(doctype).parse_paste(key, text)
     return {"rows": r.get("rows") or [], "notes": r.get("notes") or []}
@@ -750,6 +756,8 @@ class Handler(BaseHTTPRequestHandler):
                                            data.get("companions") or [])}
         if path == "/api/form/check":
             return form_check(doctype, data.get("values") or {})
+        if path == "/api/form/review":
+            return form_review(doctype, data.get("values") or {})
         if path == "/api/form/fill":
             return form_fill(doctype, data.get("key") or "", data.get("values") or {})
         if path == "/api/form/paste":

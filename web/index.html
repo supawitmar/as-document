@@ -240,6 +240,9 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .ftr input[readonly] { background: transparent; border-color: transparent; color: var(--muted); }
 .ftr .bad { border-color: var(--err) !important; background: var(--err-soft); }
 .ftr .re { grid-column: 2 / -1; font-size: 12px; color: var(--err); }
+.ftr .rw { grid-column: 2 / -1; font-size: 12.5px; line-height: 1.5; color: var(--warn); }
+.ftr .rw span { display: flex; gap: 6px; align-items: flex-start; } .ftr .rw svg { margin-top: 3px; }
+.sum .fix.look { color: var(--warn); }
 .ftr.over { background: var(--c-soft); }
 .ftr.ok .no { color: var(--ok); font-weight: 700; }
 .ftr input::placeholder { color: var(--muted); }
@@ -914,7 +917,7 @@ function tableHtml(f, v) {
     + rows.map((r, i) => `<div class="ftr" data-tr="${esc(f.key)}|${i}" style="grid-template-columns:${cols}"><span class="no">${i + 1}</span>`
       + f.columns.map((c, j) => `<input data-tc="${esc(f.key)}|${i}|${esc(c.key)}"${j > 1 ? ' class="tw"' : ""} value="${esc(r[c.key])}" placeholder="${esc(i ? "" : c.placeholder || "")}" aria-label="แถว ${i + 1} ${esc(c.label)}" spellcheck="false" autocomplete="off"${c.readonly ? " readonly tabindex=-1" : ""}>`).join("")
       + (f.files ? `<div class="fpick tw" data-tf="${esc(f.key)}|${i}">${rowFileHtml(f, r.file, i)}</div>` : "")
-      + `<span class="re" hidden></span></div>`).join("")
+      + `<span class="re" hidden></span><div class="rw" hidden></div></div>`).join("")
     + `<button class="rows-all" data-rows-all="${esc(f.key)}">แสดงครบ ${f.rows} แถว</button></div>`;
 }
 const rowFileHtml = (f, x, i) => x
@@ -1020,6 +1023,29 @@ async function pasteTable(key, at, text, replace) {
   } catch (e) { toast(e.message, "alert"); }
 }
 // ข้อผิดพลาดในตาราง: กรอบแดงที่ช่อง + เหตุผลใต้แถว (แสดงเมื่อแตะช่องนั้นแล้ว หรือกดสร้างแล้ว)
+// คำเตือนจากการอ่านไฟล์ (review_form) ของแถวนี้ — แสดงเฉพาะเมื่อแถวยังเหมือนตอนที่ตรวจ
+const rowReview = (fs, key, i) => {
+  const r = fs.review, row = (fs.values[key] || [])[i];
+  return r && row && row.file && r.rows[`${key}.${i}`] === JSON.stringify(row) ? r.warnings[`${key}.${i}`] || [] : [];
+};
+let reviewSeq = 0;
+async function reviewForm(d) {
+  const fs = formState(d), rows = {};
+  for (const f of formFields(d)) if (f.type === "table" && f.files) (fs.values[f.key] || []).forEach((r, i) => { if (r.file) rows[`${f.key}.${i}`] = JSON.stringify(r); });
+  const sent = JSON.stringify(rows);
+  if (sent === fs.reviewSent) return;
+  fs.reviewSent = sent;
+  const seq = fs.reviewSeq = ++reviewSeq;
+  if (sent === "{}") { fs.review = null; fs.reviewing = false; return; }
+  fs.reviewing = true;
+  renderPanel();
+  let r = null;
+  try { r = await api("/api/form/review", { doctype: d.id, values: formSent(d) }); } catch (_) { fs.reviewSent = ""; }      // เตือนอย่างเดียว — ตรวจไม่ได้ก็ทำงานต่อได้
+  if (seq !== fs.reviewSeq) return;
+  fs.reviewing = false;
+  fs.review = r && { rows, warnings: r.warnings };
+  if (dt().id === d.id && dt().fkey === d.fkey) { renderFormState(); renderPanel(); }
+}
 function renderTableErrors(f, fs, errs) {
   document.querySelectorAll(`[data-tr^="${CSS.escape(f.key)}|"]`).forEach((tr) => {
     const i = tr.dataset.tr.split("|")[1], msgs = [];
@@ -1036,6 +1062,9 @@ function renderTableErrors(f, fs, errs) {
     const re = tr.querySelector(".re");
     re.hidden = !msgs.length;
     re.textContent = msgs.join(" · ");
+    const rw = tr.querySelector(".rw"), look = rowReview(fs, f.key, i);
+    rw.hidden = !look.length;
+    rw.innerHTML = look.map((m) => `<span>${icon("alert", 13)}${esc(m)}</span>`).join("");
   });
   const all = document.querySelector(`[data-rows-all="${CSS.escape(f.key)}"]`);
   if (all) all.hidden = rowsShown(f, fs) >= f.rows;
@@ -1137,6 +1166,7 @@ async function checkForm() {
     if (JSON.stringify(formSent(d)) !== sent) return;      // ผู้ใช้พิมพ์ต่อแล้ว — รอรอบถัดไป
     fs.check = c;
   } catch (e) { fs.check = { ok: false, errors: {}, warnings: ["ตรวจข้อมูลไม่ได้: " + e.message], outputs_preview: [] }; }
+  if (d.form.review) reviewForm(d);
   renderFormState();
   renderPanel();
 }
@@ -1230,7 +1260,7 @@ function summaryRows() {
 function formSummary(d, fs) {
   const errs = formErrors(d), line = (done, label, value, ic) =>
     `<div class="${done ? "" : "dim"}"><span class="dot${done ? " done" : ""}">${icon(done ? "check" : ic, 15)}</span>${esc(label)}<b>${esc(value)}</b></div>`;
-  let bad = 0, html = "";
+  let bad = 0, look = 0, html = "";
   for (const f of formFields(d)) {
     const v = fs.values[f.key];
     if (f.type === "date") html += line(!!v, f.label, thaiDate(v) || "ยังไม่ได้เลือก", "calendar");
@@ -1239,12 +1269,15 @@ function formSummary(d, fs) {
       const rows = tableRows(f, v), n = rows.filter((r) => rowHasText(f, r)).length, nf = rows.filter((r) => r.file).length;
       const wrong = Object.keys(errs).filter((k) => k.startsWith(f.key + ".") && !(k.endsWith(".file") && !rows[k.split(".")[1]].file));
       bad += wrong.length;
+      if (f.files) look += rows.reduce((k, r, i) => k + rowReview(fs, f.key, i).length, 0);
       html += line(n && !wrong.some((k) => !k.endsWith(".file")), "รายชื่อ", n ? `${n} คน` : "ยังไม่มี", "users");
       if (f.files) html += line(n && nf >= n && !wrong.some((k) => k.endsWith(".file")), "ไฟล์หน้าลงนาม", n || nf ? `${nf} จาก ${n || nf}` : "ยังไม่มี", "file");
     }
     if (v && f.type === "file" && errs[f.key]) bad++;
   }
-  return html + (bad ? `<button class="fix" data-show-errors>${icon("alert", 17)}ต้องแก้ ${bad} จุด<u>ดูจุดที่ต้องแก้</u></button>` : "");
+  return html + (bad ? `<button class="fix" data-show-errors>${icon("alert", 17)}ต้องแก้ ${bad} จุด<u>ดูจุดที่ต้องแก้</u></button>` : "")
+    + (fs.reviewing ? `<div class="dim"><span class="dot">${SPIN}</span>กำลังอ่านหน้าลงนาม</div>`
+      : look ? `<button class="fix look" data-show-look>${icon("alert", 17)}ควรดูก่อนเสนอ ${look} จุด<u>ดูจุดแรก</u></button>` : "");
 }
 function renderPanel() {
   const d = dt();
@@ -1454,7 +1487,8 @@ $("destFolder").onclick = async () => {
     if (path) saveSettings({ dest: "folder", outdir: path });
   } catch (e) { toast(e.message, "alert"); }
 };
-$("sum").addEventListener("click", (e) => { if (e.target.closest("[data-show-errors]")) { formState().tried = true; showFormErrors(); } });
+$("sum").addEventListener("click", (e) => { if (e.target.closest("[data-show-look]")) document.querySelector(".ftr:not([hidden]) .rw:not([hidden])")?.parentElement.scrollIntoView({ block: "center" });
+  if (e.target.closest("[data-show-errors]")) { formState().tried = true; showFormErrors(); } });
 $("folderBtn").onclick = () => api("/api/reveal", { path: state.lastOutput }).catch((e) => toast(e.message, "alert"));
 
 const main = document.querySelector("main");
@@ -1668,7 +1702,7 @@ function viewFile(ref) {
   $("pvSub").textContent = (row ? `แถว ${Number(i) + 1} · ${who || "ยังไม่ได้ใส่ชื่อ"} · ` : "") + x.name + pagesText(x);
   $("pvHint").textContent = row ? "ตรวจว่าไฟล์ตรงกับชื่อในแถวนี้" : "";
   $("pvTabs").hidden = true;
-  $("pvNotes").innerHTML = "";
+  $("pvNotes").innerHTML = row ? rowReview(formState(), key, i).map((m) => `<div class="note">${icon("alert", 14)}${esc(m)}</div>`).join("") : "";
   $("pvPrev").hidden = $("pvNext").hidden = pvRows.length < 2;
   $("pvPrev").disabled = pvAt <= 0;
   $("pvNext").disabled = pvAt >= pvRows.length - 1;
