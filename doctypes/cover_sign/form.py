@@ -16,9 +16,9 @@ COLS = ("sid", "prog", "name")
 STEM = "เสนอลงนามหน้าปกรูปเล่มอิเล็กทรอนิกส์"
 PASTE = "วางรายชื่อจาก Excel หรือ Word ได้ทั้งชุด (คลิกช่องแรกแล้ว Ctrl+V) — ระบบแยกรหัส หลักสูตร และชื่อให้เอง"
 _COLUMNS = [
-    {"key": "sid", "label": "รหัส", "width": "0.7fr", "placeholder": "6700001"},
-    {"key": "prog", "label": "หลักสูตร", "width": "0.7fr", "placeholder": "AAAA/M"},
-    {"key": "name", "label": "ชื่อ-สกุล", "width": "1.8fr", "placeholder": "SOMCHAI JAIDEE"},
+    {"key": "sid", "label": "รหัส", "width": "0.73fr", "placeholder": "6700001"},
+    {"key": "prog", "label": "หลักสูตร", "width": "0.74fr", "placeholder": "AAAA/M"},
+    {"key": "name", "label": "ชื่อ-สกุล", "width": "2.45fr", "placeholder": "SOMCHAI JAIDEE"},
 ]
 
 MODES = [
@@ -62,7 +62,7 @@ FORMS = {
                  "fills": True, "options": [], "hint": "ใช้เมื่อใบนำเป็นภาพสแกน ระบบอ่านรายชื่อไม่ได้ — จำไว้ 20 รอบล่าสุด"}]},
             {"title": "ตรวจรายชื่อก่อนแบ่ง", "fields": [
                 {"key": "students", "label": "นักศึกษาตามลำดับในใบนำ", "type": "table", "required": True, "rows": ROWS,
-                 "columns": [*_COLUMNS, {"key": "pages", "label": "หน้า", "width": "0.5fr", "readonly": True}],
+                 "columns": [*_COLUMNS, {"key": "pages", "label": "หน้า", "width": "0.6fr", "readonly": True}],
                  "paste_hint": PASTE}]},
         ],
     },

@@ -39,8 +39,8 @@ def output(kind: str, label: str, docx=None, pdf=None, **kw) -> dict:
 
 class CoverSign(DocType):
     id = "cover_sign"
-    name = "เสนอลงนามหน้าปกรูปเล่มอิเล็กทรอนิกส์"
-    description = "รวบรวมหน้าลงนามพร้อมใบนำเป็นไฟล์เดียว และแบ่งไฟล์ที่ลงนามแล้วเป็นรายคน"
+    name = "เสนอลงนามหน้าปก"
+    description = "รูปเล่มอิเล็กทรอนิกส์: รวบรวมหน้าลงนามพร้อมใบนำ และแบ่งไฟล์ที่ลงนามแล้วเป็นรายคน"
     icon = "book"
     color = "teal"
     order = 20
