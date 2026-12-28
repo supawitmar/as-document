@@ -63,10 +63,11 @@ preview(job, ...) -> ผลแบบเดียวกับ convert ของ j
     ช่อง type "table":
         {'key', 'label', 'type': "table", 'rows': จำนวนแถวสูงสุด, 'columns': [{'key', 'label', 'width': "1fr", 'placeholder',
          'readonly'}], 'files': {'label', 'accept': [".pdf"], 'hint'} (ไม่บังคับ — แต่ละแถวมีไฟล์ 1 ไฟล์
-         วางหลายไฟล์พร้อมกันได้ เข้าแถวตามเลขต้นชื่อไฟล์ 1.pdf … 15.pdf), 'paste_hint'}
+         วางหลายไฟล์พร้อมกันได้ เข้าแถวตามเลขต้นชื่อไฟล์ 1.pdf … 15.pdf), 'paste': {'label', 'hint'} (ไม่บังคับ — ปุ่มวางรายชื่อจากคลิปบอร์ด)}
         ค่า = list ของแถว ครบทุกแถวเสมอ (แถวว่างก็ส่ง): {คอลัมน์: ข้อความ, 'file': None | ข้อมูลไฟล์}
         วางข้อความหลายช่อง/หลายบรรทัด (จาก Excel, Word) -> parse_paste(key, text) -> {'rows': [{คอลัมน์: ข้อความ}], 'notes': []}
-    ช่อง type "file": {'key', 'label', 'type': "file", 'accept', 'hint'} ค่า = None | ข้อมูลไฟล์
+    ช่อง type "file": {'key', 'label', 'type': "file", 'accept', 'hint', 'zone_title', 'zone_hint'} ค่า = None | ข้อมูลไฟล์
+    ช่องใดก็ได้ที่ใส่ 'needs': key = ซ่อนไว้จนกว่าช่องนั้นมีค่า (เช่น รายชื่อขึ้นหลังวางไฟล์) — ต่างจาก show_if ตรงที่ค่ายังส่งและตรวจตามปกติ
     ข้อมูลไฟล์ที่ประเภทเอกสารได้รับ = {'id', 'name', 'path': Path, **ผลของ inspect(path) ตอนรับไฟล์ เช่น 'pages'}
         inspect() คืน ok=False + reason = hub ไม่รับไฟล์และแจ้งเหตุผล · ขนาดสูงสุดใช้ max_mb ของประเภทเอกสาร
     ช่องใดก็ได้ที่ใส่ 'fills': True (file / select): เลือกแล้ว hub เรียก fill_form(key, values)
