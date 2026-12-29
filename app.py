@@ -276,7 +276,10 @@ def pack(r: dict) -> dict:
             "docx": next((f for o in outputs for f in (o["docx"], o["pdf"]) if f), "")}
 
 
-def convert(doctype: str, ids: list, settings: dict, extra: dict = None, companions=()) -> dict:
+def convert(doctype: str, ids: list, settings: dict, extra: dict = None, companions=(), groups=None) -> dict:
+    """groups: [{"ids", "options", "companions"}] = กดครั้งเดียวแต่แต่ละกลุ่มใช้ตัวเลือกของตัวเอง (แท็บหลายฉบับ)"""
+    groups = groups or [{"ids": ids, "companions": companions}]
+    ids = [i for g in groups for i in g["ids"]]
     dt = registry.get(doctype)
     chosen = Path(settings["outdir"]) if settings.get("dest") == "folder" and settings.get("outdir") else None
     stage = new_stage()
@@ -285,13 +288,15 @@ def convert(doctype: str, ids: list, settings: dict, extra: dict = None, compani
     local = {j.id: items[j.id]["origin"] == "path" for j in jobs}
     src = {j.id: j.path if local[j.id] else j.path.name for j in jobs}
     dest = {j.id: chosen or (j.path.parent if local[j.id] else DOWNLOADS) for j in jobs}
-    opts, fmt, extra = settings["options"].get(doctype, {}), settings.get("format"), extra or {}
-    comps = [c for c in companions if c in items]
-    results, todo = {}, []
-    batch = Batch(j.path for j in jobs)
-    try:
+    fmt, extra = settings.get("format"), extra or {}
+    results = {}
+    batch = Batch(j.path for j in jobs)             # ชื่อไฟล์ซ้ำกันข้ามกลุ่มก็ไม่ทับกัน
+
+    def run(g: dict):
+        opts = {**settings["options"].get(doctype, {}), **(g.get("options") or {})}
+        comps, todo = [c for c in g.get("companions") or [] if c in items], []
         with preview_lock:                          # ระหว่างคัดลอก ห้ามสร้าง/ลบตัวอย่าง
-            for j in jobs:
+            for j in (j for j in jobs if j.id in g["ids"]):
                 r = None if j.id in comps else from_preview(doctype, j, opts, extra.get(j.id), comps, fmt)
                 if r:
                     results[j.id] = deliver(r, dest[j.id], batch, src[j.id])
@@ -300,7 +305,15 @@ def convert(doctype: str, ids: list, settings: dict, extra: dict = None, compani
         if any(j.id not in comps for j in todo):    # มีหนังสือที่ยังไม่ได้ดูตัวอย่าง (หรือเปลี่ยนตัวเลือกหลังดู) -> แปลงด้วย Word
             made = dt.convert(todo, opts, "both" if fmt == "both" else fmt == "pdf", extra, log=lambda m: None)
             results.update({jid: deliver(r, dest[jid], batch, src[jid]) for jid, r in made.items()})
+        render.plan["done"] += sum(j not in comps for j in g["ids"])
+
+    try:
+        if len(groups) > 1:
+            render.plan.update(done=0, total=sum(j not in (g.get("companions") or []) for g in groups for j in g["ids"]))
+        for g in groups:
+            run(g)
     finally:
+        render.plan.update(done=0, total=0)
         batch.close()
         render.release_stage(stage)
     out = {jid: pack(r) for jid, r in results.items()}
@@ -753,7 +766,7 @@ class Handler(BaseHTTPRequestHandler):
                 s["options"][dt_id] = {**s["options"].get(dt_id, {}), **o}
             with job():
                 return {"results": convert(doctype, data.get("ids", []), s, data.get("extra") or {},
-                                           data.get("companions") or [])}
+                                           data.get("companions") or [], data.get("groups"))}
         if path == "/api/form/check":
             return form_check(doctype, data.get("values") or {})
         if path == "/api/form/review":

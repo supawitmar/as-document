@@ -16,6 +16,10 @@ hub ไม่รู้จักรายละเอียดของเอก�
            max_mb (ขนาดไฟล์สูงสุดของช่องนี้ — ไม่ระบุ = ใช้ max_mb ของประเภทเอกสาร),
            ตัวเลือกที่ต้องเปิดก่อนจึงใช้ช่องได้ (gate — ยังไม่เปิดจะยุบเหลือชื่อกับ gate_note สั้น ๆ 1 บรรทัด)
            ไฟล์ที่วางเข้าช่องตาม slot ที่ inspect บอก ไม่ว่าจะวางตรงไหน และเปิด gate ของช่องนั้นให้
+           batch: ช่องที่แต่ละรายการมีตัวเลือกของตัวเอง — {'main','partner': slot ของหนังสือหลัก/หนังสือคู่ (จับคู่เมื่อ inspect คืน 'pair'
+           ตรงกัน), 'main_label','partner_label', 'partner_option','partner_check': ตัวเลือก+ข้อความช่องติ๊กของหนังสือคู่,
+           'partner_effect': {'lang','on','off'}, 'attach_option','attach_check','attach_label','attach_accept','attach_pick': ไฟล์แนบของรายการ}
+           กดครั้งเดียว hub เรียก convert() กลุ่มละครั้งตามตัวเลือกที่เหมือนกัน
     ไอคอนที่ใช้ได้: ดูชุด P ใน web/index.html · สีที่ใช้ได้: blue violet teal amber rose green
 
 ผล inspect(path) ต่อไฟล์ (แสดงเป็นแถวในหน้าจอก่อนแปลง):

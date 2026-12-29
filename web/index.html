@@ -337,6 +337,19 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .row.multi > .actions { grid-column: 2 / -1; flex-wrap: wrap; }
 .row > .more { grid-column: 2 / -1; margin-top: -6px; }      /* หมายเหตุ/ช่องกรอก เต็มความกว้างแถว */
 .row:last-child { border-bottom: 0; }
+/* แท็บหลายฉบับ: รายการละ 1 หนังสือ (+ คู่ของมัน) พร้อมตัวเลือกของตัวเอง */
+.brow { padding: 14px 20px 16px; border-bottom: 1px solid var(--line); transition: background .15s; }
+.brow:last-child { border-bottom: 0; } .brow.over { background: var(--c-soft); }
+.bh { display: flex; align-items: center; gap: 10px; } .bh .no { min-width: 24px; height: 24px; border-radius: 8px; display: grid; place-items: center; background: var(--c-soft); color: var(--c); font-size: 13px; font-weight: 700; flex: none; }
+.bh b { font-size: 15px; font-weight: 600; min-width: 0; overflow-wrap: anywhere; } .bh .status { margin-left: auto; flex: none; } .bh .x-btn { flex: none; }
+.brow > :not(.bh) { margin-left: 34px; }
+.bopts { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 10px; } .bopts .want { margin-left: 0; }
+.battach { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 10px; margin-top: 8px; padding: 8px 12px; border: 1.5px dashed var(--line); border-radius: 10px; font-size: 13px; color: var(--muted); }
+.battach.has { border-style: solid; color: var(--text); } .battach .n { flex: 1; min-width: 140px; overflow-wrap: anywhere; } .battach svg { flex: none; }
+.bfile { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13.5px; } .bfile .t { flex: 1; min-width: 190px; } .bfile .t b { font-weight: 600; } .bfile .t span { display: block; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
+.bfile.off .t { color: var(--muted); } .bfile .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.brow .note { margin-top: 8px; display: flex; flex-wrap: nowrap; gap: 7px; align-items: flex-start; } .brow .note > svg { flex: none; margin-top: 4px; } .brow .note > span { flex: 1; min-width: 0; } .brow .note select { width: auto; max-width: 100%; margin-left: 6px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
+@media (max-width: 640px) { .bh { flex-wrap: wrap; } .bh .lang { margin-left: 34px; order: 3; } .bh .status { margin-left: 0; order: 4; } .bh b { flex: 1; } .brow > :not(.bh) { margin-left: 0; } }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } }
 .ficon { width: 40px; height: 40px; border-radius: 12px; display: grid; place-items: center; background: var(--c-soft); color: var(--c); }
 .ficon.other { background: var(--card-soft); color: var(--muted); }
@@ -701,6 +714,7 @@ const slotOn = (s) => !s.gate || opt(s.gate);
 const ext = (name) => (name.match(/\.[^.]+$/) || [""])[0].toLowerCase();
 const accepts = (s, name) => !!s && (s.accept || []).includes(ext(name));
 const mine = () => state.items.filter((x) => x.doctype === dt().id);
+const inTab = () => mine().filter((x) => slotVisible(slotDef(x.at) || {}));      // เฉพาะไฟล์ในแท็บที่เปิดอยู่
 
 // ช่องกรอกข้อมูลก่อนแปลง (เช่น ภาษาอังกฤษของคำร้อง บฑ.31)
 const THAI_RE = /[฀-๿]/;
@@ -772,7 +786,8 @@ function addItems(list, at, open) {
     const d = state.doctypes.find((x) => x.id === it.doctype) || dt();
     const def = (id) => d.slots.find((s) => s.id === id);
     const own = it.ok && d.id === dt().id && def(it.slot);
-    const s = own && slotVisible(own) && accepts(own, it.name) && !(at && (def(at) || {}).companion && accepts(def(at), it.name)) ? own.id
+    const bs = d.id === dt().id && batchSlot();      // แท็บหลายฉบับ: หนังสือทุกชนิดอยู่ช่องเดียว
+    const s = bs && accepts(bs, it.name) ? bs.id : own && slotVisible(own) && accepts(own, it.name) && !(at && (def(at) || {}).companion && accepts(def(at), it.name)) ? own.id
       : at && accepts(def(at), it.name) ? at
       : def(it.slot) ? it.slot : (d.slots.find((x) => accepts(x, it.name)) || d.slots[0] || {}).id;
     addedSlots.add(s);
@@ -796,6 +811,109 @@ function addItems(list, at, open) {
   else if (list.length) toast("ไฟล์อยู่ในรายการแล้ว", "alert");
 }
 
+// ---------- แท็บหลายฉบับ (slot.batch): รายการละ 1 หนังสือหลัก จับคู่กับหนังสือที่มี pair ตรงกัน แต่ละรายการมีตัวเลือกของตัวเอง ----------
+const batchSlot = (d = dt()) => d.slots.find((s) => s.batch && slotVisible(s));
+function batchRows() {
+  const s = batchSlot(), b = s.batch, list = mine().filter((x) => x.at === s.id);
+  const isPartner = (x) => x.ok && x.slot === b.partner;
+  const rows = list.filter((x) => !isPartner(x)).map((x) => ({ lead: x, main: x, partner: null })), alone = [];
+  // คู่ที่ผู้ใช้เลือกเองมาก่อน แล้วจึงจับคู่ที่ pair ตรงกันพอดี (ไม่เดา)
+  for (const p of list.filter(isPartner).sort((a, c) => !!c.pairWith - !!a.pairWith)) {
+    const r = rows.find((x) => x.main.ok && x.main.slot === b.main && !x.partner && (p.pairWith ? x.main.id === p.pairWith : p.pair && p.pair === x.main.pair));
+    if (r) r.partner = p; else alone.push({ lead: p, main: null, partner: p });
+  }
+  return [...rows, ...alone];
+}
+const rowOf = (id) => batchSlot() && batchRows().find((r) => [r.main, r.partner].some((x) => x && x.id === id));
+// ตัวเลือกของรายการ: มีหนังสือคู่มาด้วย = ติ๊กให้ จนกว่าผู้ใช้จะเลือกเอง
+const rowWant = (r) => (r.main ? r.lead.want ?? !!r.partner : true);
+const rowOpts = (r) => { const b = batchSlot().batch; return { [b.partner_option]: rowWant(r), [b.attach_option]: !!r.lead.attachOn }; };
+const rowFiles = (r) => [r.main, rowWant(r) && r.partner].filter((x) => x && x.ok);
+const rowWait = (r) => r.lead.ok && !!r.lead.attachOn && !r.lead.attach;      // ติ๊กใช้เอกสารแนบ แต่ยังไม่มีไฟล์
+const rowComps = (r) => (r.lead.attachOn && r.lead.attach ? [r.lead.attach] : []);
+const rowSig = (r) => JSON.stringify([rowOpts(r), rowComps(r).map((x) => x.id)]);
+const batchTodo = () => batchRows().filter((r) => !rowWait(r)).flatMap((r) => rowFiles(r).filter((x) => x.st === "ready"));
+// ตัวเลือกที่เหมือนกันรวมเป็นกลุ่มเดียว (เปิด Word ครั้งเดียวต่อกลุ่ม)
+function batchGroups(todo) {
+  const groups = new Map();
+  for (const r of batchRows()) {
+    const ids = rowFiles(r).filter((x) => todo.includes(x)).map((x) => x.id), sig = rowSig(r), comps = rowComps(r).map((x) => x.id);
+    if (!ids.length) continue;
+    if (!groups.has(sig)) groups.set(sig, { ids: [...comps], companions: comps, options: rowOpts(r) });
+    groups.get(sig).ids.push(...ids);
+    rowFiles(r).forEach((x) => { if (todo.includes(x)) x.sig = sig; });
+  }
+  return [...groups.values()];
+}
+function batchRowHtml(r, i, rows) {
+  const b = batchSlot().batch, it = r.lead, want = rowWant(r), wait = rowWait(r), files = rowFiles(r), locked = state.busy ? " disabled" : "";
+  const st = !it.ok ? it : files.find((x) => x.st === "busy") || files.find((x) => x.st === "error") || files.find((x) => x.st === "ready") || files[0];
+  const status = wait ? `<span class="status warn">${icon("alert", 15)}รอไฟล์${esc(b.attach_label)}</span>` : statusHtml(st);
+  const head = `<div class="bh"><span class="no">${i + 1}</span><b>${esc((r.main ? it.subtitle : it.pair) || it.name)}</b>${it.lang ? `<span class="lang ${esc(it.lang)}" title="${esc(it.lang_source || "")}">${esc(it.lang_label || it.lang)}</span>` : ""}${status}`
+    + (state.busy ? "" : `<button class="x-btn" data-bremove="${it.id}" title="เอารายการนี้ออก" aria-label="เอารายการที่ ${i + 1} ออก">${icon("x")}</button>`) + `</div>`;
+  if (!it.ok) return `<div class="brow" data-brow="${it.id}">${head}<div class="note err">${esc(it.reason)}</div></div>`;
+  const check = (k, on, label) => `<label class="want"><input type="checkbox" data-bopt="${it.id}|${k}"${on ? " checked" : ""}${locked}><span class="box">${icon("check", 14)}</span>${esc(label)}</label>`;
+  const eff = b.partner_effect || {};
+  const file = (x, label, note) => {
+    const outs = x.st === "done" ? x.result.outputs : [], multi = outs.length > 1;
+    const acts = outs.map((o) => ["docx", "pdf"].filter((e) => o[e]).map((e) =>
+      `<button class="chip-btn" data-open="${esc(o[e])}" title="${esc(o.kind)}">${icon(e === "pdf" ? "pdf" : "word", 15)}${multi ? esc(o.label) + " " : ""}${e === "pdf" ? "PDF" : "Word"}</button>`).join("")).join("");
+    const name = ((x.outputs_preview || [])[0] || {}).name;
+    return `<div class="bfile"><div class="t"><b>${esc(label)}</b>${note ? " · " + esc(note) : ""}<span title="${esc(x.name)}">${esc(name || x.name)}</span></div><div class="actions">${acts}`
+      + (state.busy || wait ? "" : `<button class="chip-btn pv" data-preview="${x.id}">${icon("eye", 15)}ดูตัวอย่าง</button>`) + `</div></div>`
+      + (x.st === "error" ? `<div class="note err">${esc(x.result ? x.result.error : x.reason)}</div>` : x.result ? notesHtml(x.result.notes) : "");
+  };
+  const note = (t) => `<div class="note">${icon("alert", 14)}<span>${t}</span></div>`;
+  let html = head;
+  if (r.main) html += `<div class="bopts">${check("want", want, b.partner_check)}${check("attach", it.attachOn, b.attach_check)}</div>`;
+  else html += `<div class="bopts">${check("attach", it.attachOn, b.attach_check)}</div>`;
+  if (it.attachOn) html += it.attach
+    ? `<div class="battach has">${icon("calendar", 16)}<span class="n">${esc(it.attach.name)}${it.attach.subtitle ? ` · ${esc(it.attach.subtitle)}` : ""}</span>${state.busy ? "" : `<button class="chip-btn" data-battach="${it.id}">เปลี่ยนไฟล์</button>`}</div>`
+    : `<div class="battach">${icon("upload", 16)}<span class="n">ลากไฟล์${esc(b.attach_label)} (${esc((b.attach_accept || []).join(" "))}) มาวางที่รายการนี้</span><button class="chip-btn" data-battach="${it.id}">${icon("plus", 15)}เลือกไฟล์</button></div>`;
+  if (r.main) html += file(r.main, it.slot === b.main ? b.main_label : it.kind || "หนังสือ", it.slot === b.main && it.lang === eff.lang ? (want ? eff.on : eff.off) : "");
+  if (r.partner && want) html += file(r.partner, b.partner_label, r.partner.pairWith ? "จับคู่เอง" : "")
+    + (r.partner.pairWith && !state.busy ? `<button class="fmanual" data-bunpair="${r.partner.id}">แยกออกจากรายการนี้</button>` : "");
+  if (r.partner && !want) html += `<div class="bfile off"><div class="t">${esc(b.partner_label)} · ไม่สร้าง เพราะไม่ได้ติ๊ก</div></div>`;
+  if (r.main && want && !r.partner) html += note(`ยังไม่มีไฟล์${esc(b.partner_label)}ของรายการนี้ — วางเพิ่มได้`);
+  if (!r.main) {
+    const same = (x) => (x.main.pair || "").split(" ").filter((w) => (it.pair || "").split(" ").includes(w)).length;      // ใกล้เคียงที่สุดขึ้นก่อน
+    const free = rows.filter((x) => x.main && x.main.ok && x.main.slot === b.main && !x.partner).sort((x, y) => same(y) - same(x));
+    html += note(`ยังไม่พบ${esc(b.main_label)}ที่ชื่ออาจารย์และวิชาตรงกัน${free.length ? ` — ถ้าเป็นคู่กับรายการอื่น เลือกที่นี่ <select data-bpair="${it.id}" aria-label="จับคู่กับรายการ"${locked}><option value="">— เลือกรายการ —</option>${free.map((x) => `<option value="${x.main.id}">รายการที่ ${rows.indexOf(x) + 1} ${esc(x.main.subtitle || x.main.name)}</option>`).join("")}</select>` : " — วางเพิ่มได้"}`);
+  }
+  const twin = r.main && it.pair ? rows.findIndex((x) => x.main && x !== r && x.main.pair === it.pair && x.main.slot === it.slot) : -1;
+  if (twin >= 0) html += note(`อาจารย์และวิชาเดียวกับรายการที่ ${twin + 1} — ตรวจว่าไม่ได้วางไฟล์ซ้ำ ถ้าสร้างทั้งคู่ ฉบับหลังจะมีเลขต่อท้ายชื่อไฟล์`);
+  if (rowComps(r).length && fmt() === "docx") html += note(`${esc(b.attach_label)}ต่อท้ายเฉพาะไฟล์ PDF — เลือกรูปแบบ PDF หรือ Word + PDF ที่แผงตัวเลือก`);
+  return `<div class="brow" data-brow="${it.id}">${html}</div>`;
+}
+// ตัวเลือก/ไฟล์แนบเปลี่ยนหลังสร้างแล้ว = ต้องสร้างใหม่
+function batchRefresh() {
+  if (!batchSlot() || state.busy) return;
+  for (const r of batchRows()) for (const x of [r.main, r.partner]) if (x && x.ok && x.sig && x.sig !== rowSig(r)) { x.sig = ""; x.st = "ready"; x.result = null; }
+}
+const batchIds = (x) => [x.id, ...(x.attach ? [x.attach.id] : [])];
+function removeItems(list) {
+  const ids = list.flatMap(batchIds);
+  state.items = state.items.filter((x) => !list.includes(x));
+  render();
+  return api("/api/remove", { ids });
+}
+function attachTo(id, it) {
+  const x = state.items.find((y) => y.id === id);
+  if (!x || !it) return;
+  if (!it.ok) { api("/api/remove", { ids: [it.id] }).catch(() => {}); return toast(it.reason || "ใช้ไฟล์นี้ไม่ได้", "alert"); }
+  if (x.attach && x.attach.id !== it.id) api("/api/remove", { ids: [x.attach.id] }).catch(() => {});
+  x.attach = it;
+  x.attachOn = true;
+  render();
+  toast(`แนบ ${it.name} กับรายการที่ ${batchRows().findIndex((r) => r.lead.id === id) + 1} แล้ว`);
+}
+function showWaiting() {
+  const r = batchRows().find(rowWait), el = r && document.querySelector(`[data-brow="${r.lead.id}"]`);
+  if (!el) return;
+  el.scrollIntoView({ block: "center" });
+  el.querySelector("[data-battach]")?.focus({ preventScroll: true });
+  toast(`รายการที่ ${batchRows().findIndex((x) => x.lead === r.lead) + 1} ยังไม่ได้แนบไฟล์${batchSlot().batch.attach_label}`, "alert");
+}
 function statusHtml(it) {
   if (it.st === "ready" && !fieldsReady(it)) return `<span class="status warn">${icon("alert", 15)}${esc(it.fields_status || "กรอกข้อมูลให้ครบ")}</span>`;
   if (it.st === "busy") return `<span class="status busy">${SPIN}กำลังแปลง</span>`;
@@ -1349,7 +1467,13 @@ function render() {
     const box = document.querySelector(`[data-files="${CSS.escape(s.id)}"]`);
     if (!box) continue;
     box.hidden = !list.length;
-    box.innerHTML = list.map(rowHtml).join("");
+    if (s.batch) {
+      if (!slotVisible(s)) continue;
+      batchRefresh();
+      const at = document.activeElement?.dataset?.bopt;      // ติ๊กแล้ววาดใหม่ — โฟกัสอยู่ที่ช่องเดิม
+      box.innerHTML = batchRows().map(batchRowHtml).join("");
+      if (at) box.querySelector(`[data-bopt="${at}"]`)?.focus();
+    } else box.innerHTML = list.map(rowHtml).join("");
   }
   state.items.forEach((x) => (x.fresh = false));   // เล่นแอนิเมชันเฉพาะแถวที่เพิ่งเพิ่ม
   renderPanel();
@@ -1422,10 +1546,15 @@ function renderPanel() {
   });
 
   // จำนวนหนังสือแยกตามภาษา (เฉพาะไฟล์ที่จะถูกแปลงรอบนี้)
-  const todoNow = mine().filter((x) => x.st === "ready" && active(x) && !companion(x));
+  const bat = batchSlot(), bRows = bat ? batchRows().filter((r) => r.lead.ok) : [], waiting = bRows.filter(rowWait).length;
+  const todoNow = bat ? batchTodo() : mine().filter((x) => x.st === "ready" && active(x) && !companion(x));
   const th = todoNow.filter((x) => x.lang === "th").length, en = todoNow.filter((x) => x.lang === "en").length;
   const langs = [th && `ไทย ${th}`, en && `อังกฤษ ${en}`].filter(Boolean).join(" · ");
-  $("sum").innerHTML = summaryRows()
+  const bLine = (ic, label, value, on) => `<div class="${on ? "" : "dim"}"><span class="dot${cls(bat.color)}">${icon(ic, 15)}</span>${esc(label)}<b>${esc(value)}</b></div>`;
+  $("sum").innerHTML = (!bat ? summaryRows() : bLine("users", "รายการ", String(bRows.length), bRows.length)
+      + bLine("approve", bat.batch.partner_label, `${bRows.filter((r) => r.partner && rowWant(r)).length} ฉบับ`, bRows.some((r) => r.partner && rowWant(r)))
+      + bLine("calendar", bat.batch.attach_label + "แนบ", `${bRows.filter((r) => rowComps(r).length).length} รายการ`, bRows.some((r) => rowComps(r).length))
+      + (waiting ? `<button class="fix" data-show-wait>${icon("alert", 17)}ยังไม่ได้แนบ${esc(bat.batch.attach_label)} ${waiting} รายการ<u>ไปที่รายการ</u></button>` : ""))
     + (langs ? `<div><span class="dot plain">${icon("info", 15)}</span>ภาษาหนังสือ<b>${esc(langs)}</b></div>` : "");
   const total = todoNow.length;
   $("runBtn").disabled = state.busy || !total;
@@ -1443,7 +1572,7 @@ function renderPanel() {
   $("progress").classList.toggle("on", state.busy);
   $("cancelBtn").hidden = !state.busy;
   $("folderBtn").hidden = !state.lastOutput;
-  $("clearBtn").hidden = (!mine().length && !(d.form && formState(d).result)) || state.busy;
+  $("clearBtn").hidden = (!inTab().length && !(d.form && formState(d).result)) || state.busy;
   const n = state.downloadsNew[d.id] || 0;
   $("dlCount").textContent = n;
   $("dlCount").hidden = !n;
@@ -1572,11 +1701,8 @@ $("cancelBtn").onclick = () => {
 };
 $("clearBtn").onclick = () => {
   if (dt().form && !mine().length) return clearForm();
-  const ids = mine().map((x) => x.id);
-  state.items = state.items.filter((x) => !ids.includes(x.id));
   state.lastOutput = "";
-  render();
-  api("/api/remove", { ids }).catch(() => {});
+  removeItems(inTab()).catch(() => {});
 };
 $("docChecks").addEventListener("change", (e) => {
   const sel = e.target.closest("select[data-select]");
@@ -1600,12 +1726,24 @@ $("destFolder").onclick = async () => {
     if (path) saveSettings({ dest: "folder", outdir: path });
   } catch (e) { toast(e.message, "alert"); }
 };
-$("sum").addEventListener("click", (e) => { const go = e.target.closest("[data-goto]"); if (go) return gotoSection(Number(go.dataset.goto));
+$("sum").addEventListener("click", (e) => { if (e.target.closest("[data-show-wait]")) return showWaiting();
+  const go = e.target.closest("[data-goto]"); if (go) return gotoSection(Number(go.dataset.goto));
   if (e.target.closest("[data-show-look]")) document.querySelector(".ftr:not([hidden]) .rw:not([hidden])")?.parentElement.scrollIntoView({ block: "center" });
   if (e.target.closest("[data-show-errors]")) { formState().tried = true; showFormErrors(); } });
 $("folderBtn").onclick = () => api("/api/reveal", { path: state.lastOutput }).catch((e) => toast(e.message, "alert"));
 
 const main = document.querySelector("main");
+main.addEventListener("change", (e) => {      // ตัวเลือกของแต่ละรายการในแท็บหลายฉบับ
+  const c = e.target.closest("[data-bopt]"), p = e.target.closest("[data-bpair]");
+  if (c) {
+    const [id, k] = c.dataset.bopt.split("|"), it = state.items.find((x) => x.id === id);
+    it[k === "want" ? "want" : "attachOn"] = c.checked;
+    render();
+  } else if (p && p.value) {
+    state.items.find((x) => x.id === p.dataset.bpair).pairWith = p.value;
+    render();
+  }
+});
 main.addEventListener("change", (e) => {
   const pick = e.target.closest("input[data-ffile]");
   if (pick) {
@@ -1697,6 +1835,18 @@ main.addEventListener("click", async (e) => {
       renderFormState();
       return fs.fold[i] ? undefined : document.querySelector(`[data-sec="${i}"] .fgrid`)?.querySelector("input, select, textarea")?.focus();
     }
+    if (b.dataset.bremove) {
+      const r = rowOf(b.dataset.bremove);
+      return await removeItems([r.main, r.partner].filter(Boolean));
+    }
+    if (b.dataset.bunpair) {
+      state.items.find((x) => x.id === b.dataset.bunpair).pairWith = "";
+      return render();
+    }
+    if (b.dataset.battach) {
+      const got = (await api("/api/pick_files", { doctype: dt().id, pick: batchSlot().batch.attach_pick })).items;
+      return attachTo(b.dataset.battach, got[0]);
+    }
     if ("manual" in b.dataset) {
       formState().manual = true;
       renderFormState();
@@ -1738,6 +1888,7 @@ main.addEventListener("click", async (e) => {
 const CANCELLED = "ยกเลิกแล้ว";      // ตรงกับ core.render.word_convert
 async function convertItems(todo, format = fmt()) {
   if (!todo.some((x) => !companion(x)) || state.busy) return;
+  const groups = batchSlot() && batchGroups(todo);
   state.busy = true;
   todo.forEach((x) => (x.st = "busy"));
   $("hint").textContent = "กำลังเปิด Microsoft Word แปลงไฟล์ อาจใช้เวลาสักครู่…";
@@ -1747,7 +1898,7 @@ async function convertItems(todo, format = fmt()) {
     const extra = Object.fromEntries(todo.filter((x) => (x.fields || []).length).map((x) => [x.id, x.values]));
     const { dest, outdir } = state.settings;
     const { results } = await apiSaved("/api/convert", {
-      doctype: dt().id, ids: todo.map((x) => x.id), extra, companions: todo.filter(companion).map((x) => x.id),
+      ...(groups ? { groups } : {}), doctype: dt().id, ids: todo.map((x) => x.id), extra, companions: todo.filter(companion).map((x) => x.id),
       settings: { format, dest, outdir, options: { [dt().id]: opts() } },
     });
     let ok = 0, bad = 0, stopped = 0, fix = 0;
@@ -1773,7 +1924,9 @@ async function convertItems(todo, format = fmt()) {
     refreshDownloads();
   }
 }
-$("runBtn").onclick = () => (dt().form && !dt().slots.length ? convertForm() : convertItems(mine().filter((x) => x.st === "ready" && active(x))));
+$("runBtn").onclick = () => (dt().form && !dt().slots.length ? convertForm()
+  : !batchSlot() ? convertItems(mine().filter((x) => x.st === "ready" && active(x)))
+  : batchRows().some(rowWait) ? showWaiting() : convertItems(batchTodo()));
 
 // ---------- ดูตัวอย่างเอกสาร: สร้าง PDF ชั่วคราวด้วย Word แล้วแสดงในหน้าต่างนี้ ----------
 let pvSeq = 0;
@@ -1821,7 +1974,9 @@ async function openPreview(id) {
   pvMessage(`${SPIN}<div>กำลังสร้างตัวอย่างด้วย Microsoft Word…</div><div style="font-size:12.5px">อาจใช้เวลาสักครู่</div>`);
   $("pvClose").focus();
   try {
-    const r = await apiSaved("/api/preview", { doctype: dt().id, id, options: opts(), companions: companionIds(),
+    const row = rowOf(id);      // แท็บหลายฉบับ: ตัวเลือกและไฟล์แนบของรายการนั้น
+    const r = await apiSaved("/api/preview", { doctype: dt().id, id, options: { ...opts(), ...(row ? rowOpts(row) : {}) },
+      companions: row ? rowComps(row).map((x) => x.id) : companionIds(),
       extra: (it.fields || []).length ? it.values : {} });
     if (seq !== pvSeq) return;           // ผู้ใช้ปิด/เปิดตัวอย่างอื่นไปแล้ว
     if (!r.ok) return pvMessage(`${icon("alert", 28)}<div>${esc(r.error)}</div>`, true);
@@ -1906,7 +2061,8 @@ const zoneOf = (e) => {
   const fd = formDrop(e);
   if (fd) return fd;
   if (dt().form && (dt().form.prefill) && e.target.closest?.("[data-form]")) return document.querySelector("[data-prefill]");
-  const slot = e.target.closest?.(".slot");
+  const slot = e.target.closest?.(".slot"), row = e.target.closest?.("[data-brow]");
+  if (row && [...(e.dataTransfer?.items || [])].some((x) => x.type === "application/pdf")) return row;      // ตารางสอนของรายการนี้
   return !slot ? null : slot.classList.contains("off") ? slot : slot.querySelector(".zone");
 };
 let overZone = null;
@@ -1944,7 +2100,7 @@ window.addEventListener("drop", async (e) => {
         return data;
       }));
   }
-  const at = zone ? zone.dataset.zone || zone.dataset.slot : undefined;
+  const bs = batchSlot(), at = bs ? bs.id : zone ? zone.dataset.zone || zone.dataset.slot : undefined;
   let files = [...e.dataTransfer.files].filter((f) => dt().accept.includes(ext(f.name)));
   if (!files.length) return toast(dt().drop_hint || "รองรับไฟล์ " + dt().accept.join(" "), "alert");
   // วางในช่อง: ใช้ขนาดสูงสุดของช่องนั้น (ถ้ากำหนด) / วางนอกช่อง: ใช้ของประเภทเอกสาร แล้วโปรแกรมตรวจช่องให้อีกครั้ง
@@ -1955,7 +2111,14 @@ window.addEventListener("drop", async (e) => {
     files = files.filter((f) => !big.includes(f));
     if (!files.length) return;
   }
-  const added = [];
+  const attach = bs ? files.filter((f) => !accepts(bs, f.name)) : [], added = [];
+  if (attach.length) {      // ไฟล์แนบต้องรู้ว่าเป็นของรายการไหน
+    const rows = batchRows(), id = e.target.closest?.("[data-brow]")?.dataset.brow || (rows.length === 1 && rows[0].lead.id);
+    if (!id || attach.length > 1) toast(`ลากไฟล์${bs.batch.attach_label}ไปวางบนรายการของอาจารย์ท่านนั้น ทีละไฟล์`, "info");
+    else try { attachTo(id, (await uploadRaw(attach[0])).item); } catch (err) { toast(err.message, "alert"); }
+    files = files.filter((f) => !attach.includes(f));
+    if (!files.length) return;
+  }
   for (const f of files) {
     try { added.push((await uploadRaw(f)).item); }
     catch (err) { toast(err.message, "alert"); }

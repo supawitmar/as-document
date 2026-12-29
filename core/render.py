@@ -49,6 +49,7 @@ STALL = 180                    # วินาทีที่รอได้โ�
 PID_WAIT = 45                  # วินาทีที่รอหมายเลขโปรเซสของ Word ก่อนหยุด
 cancelled = threading.Event()  # หน้าจอกด "ยกเลิก" (app.py ล้างก่อนเริ่มงานใหม่)
 progress = {"done": 0, "total": 0}     # ความคืบหน้าของรอบที่กำลังแปลง
+plan = {"done": 0, "total": 0}         # กดครั้งเดียวแต่เปิด Word หลายกลุ่ม (app.convert groups): เสร็จไปแล้ว / ทั้งหมด
 
 
 def _stop_word(proc, pid: int):
@@ -70,7 +71,7 @@ def word_convert(jobs: list) -> dict:
          str(ASSETS / "to_docx.ps1"), "-Jobs", str(jf)],
         stdout=subprocess.PIPE, stderr=subprocess.PIPE, text=True, encoding="utf-8", errors="replace", **NO_WINDOW)
     lines, errs, seen = [], [], [time.monotonic()]
-    progress.update(done=0, total=len(jobs))
+    progress.update(done=plan["done"], total=plan["total"] or len(jobs))
 
     def read_out():
         for ln in proc.stdout:
