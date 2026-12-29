@@ -24,12 +24,10 @@ FORM = {
     "submit_label": "สร้างเอกสาร",
     "clear_label": "ล้างฟอร์ม",
     "sections": [
-        {"title": "หนังสือของหลักสูตร", "fields": [
-            _f("prog_ref", "เลขที่หนังสือ", placeholder="อว 78.102/1033", width="half",
-               pattern=r"^อว\s*\d", pattern_msg="ขึ้นต้นด้วย “อว” ตามด้วยเลขที่ เช่น อว 78.102/1033"),
-            _f("prog_date", "ลงวันที่", "date", width="half"),
-        ]},
-        {"title": "นักศึกษา", "fields": [
+        # prefill: ช่องวาง PDF Student Profile อยู่ในหมวดนี้ · summary: กรอกครบแล้วยุบเป็นการ์ดสรุป (แถวละรายการ key)
+        {"title": "นักศึกษา", "prefill": True,
+         "summary": [["student", "student_id", "program_code"], ["major", "faculty", "pass_date", "advisor"]],
+         "fields": [
             _f("student", "ชื่อ-สกุล (มีคำนำหน้า)", placeholder="นางสาวสมหญิง รักเรียน"),
             _f("student_id", "รหัสนักศึกษา", placeholder="6512345", width="half",
                pattern=r"^\d{7}$", pattern_msg="ตัวเลข 7 หลัก"),
@@ -38,23 +36,28 @@ FORM = {
             _f("degree", "หลักสูตร (ชื่อปริญญา)", placeholder="วิศวกรรมศาสตรมหาบัณฑิต", width="half"),
             _f("major", "สาขาวิชา", placeholder="วิศวกรรมเคมี", width="half", hint="ไม่ต้องพิมพ์คำว่า “สาขาวิชา”"),
             _f("program_type", "ประเภทหลักสูตร", "select", required=False, options=PROGRAM_TYPES,
-               allow_other=True, width="half", hint="แสดงในวงเล็บหลังสาขาวิชา — เว้นว่าง = ไม่มีวงเล็บ"),
+               allow_other=True, width="half", hint="อยู่ในวงเล็บหลังสาขาวิชา · ว่าง = ไม่มีวงเล็บ"),
             _f("faculty", "คณะ / ส่วนงาน", placeholder="คณะวิศวกรรมศาสตร์", width="half"),
             _f("to", "เรียน (หนังสือแจ้งผล)", required=False, placeholder="คณบดีคณะวิศวกรรมศาสตร์",
-               hint="เว้นว่าง = “คณบดี” + คณะ (สถาบัน/ศูนย์ = “ผู้อำนวยการ”)"),
+               hint="ว่าง = “คณบดี” + คณะ (สถาบัน/ศูนย์ = “ผู้อำนวยการ”)"),
             _f("advisor", "อาจารย์ที่ปรึกษาวิทยานิพนธ์หลัก", placeholder="ผู้ช่วยศาสตราจารย์ ดร. สมชาย ใจดี",
-               hint="ตำแหน่งทางวิชาการ + ชื่อ-สกุล (พิมพ์ย่อ ผศ./รศ./ศ. ได้ ระบบเขียนเต็มให้)"),
+               hint="ตำแหน่งทางวิชาการ + ชื่อ-สกุล · พิมพ์ย่อ ผศ./รศ./ศ. ได้"),
+            _f("pass_date", "วันที่สอบวิทยานิพนธ์ “ผ่าน”", "date", width="half",
+               hint="คงสภาพผลสอบ ณ วันนี้"),
         ]},
-        {"title": "ผลสอบและการขยายเวลา", "fields": [
-            _f("pass_date", "วันที่สอบวิทยานิพนธ์ “ผ่าน” (คงสภาพผลสอบ ณ วันนี้)", "date", width="half"),
+        {"title": "หนังสือของหลักสูตร", "fields": [
+            _f("prog_ref", "เลขที่หนังสือ", placeholder="อว 78.102/1033", width="half",
+               pattern=r"^อว\s*\d", pattern_msg="ขึ้นต้นด้วย “อว” ตามด้วยเลขที่ เช่น อว 78.102/1033"),
+            _f("prog_date", "ลงวันที่", "date", width="half"),
+        ]},
+        {"title": "การขยายเวลา", "fields": [
             _f("old_deadline", "กำหนดส่งรูปเล่มเดิม", "date", width="half"),
             _f("new_deadline", "ขอขยายเวลาถึงวันที่", "date", width="half"),
             _f("reason", "เหตุผลการขอขยายเวลา (บันทึกข้อความ)", "textarea", rows=3,
                placeholder="คอมพิวเตอร์ที่นักศึกษาใช้จัดทำวิทยานิพนธ์เกิดขัดข้อง และต้องส่งซ่อม",
-               hint="ระบบเติม “เนื่องจาก …” ข้างหน้า และ “ทำให้ไม่สามารถดำเนินการจัดทำรูปเล่มอิเล็กทรอนิกส์ได้ทัน"
-                    "ในระยะเวลาที่กำหนด ภายในวันที่ <กำหนดส่งเดิม>” ต่อท้ายให้"),
+               hint="ระบบเติม “เนื่องจาก …” ข้างหน้า และ “…ได้ทันในระยะเวลาที่กำหนด ภายในวันที่ <กำหนดส่งเดิม>” ต่อท้าย"),
         ]},
-        {"title": "บันทึกข้อความ", "fields": [
+        {"title": "บันทึกข้อความ", "summary": [["proposer", "proposer_title", "memo_date"]], "fields": [
             _f("memo_date", "วันที่บันทึก", "date", default="today", width="half"),
             _f("proposer", "ผู้เสนอ (ชื่อ-สกุล ไม่ต้องมีคำนำหน้า)", remember=True, width="half"),
             _f("proposer_title", "ตำแหน่งผู้เสนอ", default="นักวิชาการศึกษา", remember=True, width="half"),

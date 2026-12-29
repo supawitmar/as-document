@@ -41,6 +41,18 @@ class ThaiDate(unittest.TestCase):
         self.assertEqual(form.defaults()["proposer_title"], "นักวิชาการศึกษา")
 
 
+class Layout(unittest.TestCase):
+    def test_sections(self):
+        """หน้าจอรุ่น 1.18: นักศึกษา (วาง Student Profile) -> หนังสือหลักสูตร -> การขยายเวลา -> บันทึกข้อความ"""
+        secs = form.FORM["sections"]
+        self.assertEqual([s["title"] for s in secs], ["นักศึกษา", "หนังสือของหลักสูตร", "การขยายเวลา", "บันทึกข้อความ"])
+        self.assertEqual([s.get("prefill", False) for s in secs], [True, False, False, False])
+        self.assertEqual(secs[0]["fields"][-1]["key"], "pass_date")
+        for sec in secs:                  # การ์ดสรุปอ้างเฉพาะช่องในหมวดตัวเอง
+            keys = {f["key"] for f in sec["fields"]}
+            self.assertTrue({k for row in sec.get("summary", []) for k in row} <= keys, sec["title"])
+
+
 class Check(unittest.TestCase):
     def test_ok(self):
         errors, warnings = form.check(VALUES)
