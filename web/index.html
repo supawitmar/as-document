@@ -194,11 +194,13 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .slot.over { border-color: var(--c); }
 
 /* ---------- mode tabs ---------- */
-.tabs { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 6px; padding: 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
+.tabset { flex: 1; min-width: 0; display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 6px; } .tabset[hidden] { display: none; }
+.tabs { display: flex; gap: 6px; padding: 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
 .tab { min-height: 46px; padding: 6px 10px; line-height: 1.3; text-align: center; border-radius: 12px; display: flex; align-items: center; justify-content: center; gap: 10px; font-weight: 600; font-size: 14.5px; color: var(--muted); transition: background .15s, color .15s; }
 .tab:hover { color: var(--text); }
+.tab.guide { flex: 0 1 auto; padding: 6px 16px; color: var(--accent-ink, var(--text)); box-shadow: inset 0 0 0 1px var(--line); } .tab.guide:hover { background: var(--card-soft); } .tabset[hidden] + .tab.guide { flex: 1; }
 .tab.on { background: var(--c-soft); color: var(--c); }
-@media (max-width: 640px) { .tabs { grid-auto-flow: row; } }
+@media (max-width: 640px) { .tabs { flex-direction: column; } .tabset { grid-auto-flow: row; } }
 .steps { margin: -4px 20px 16px; display: flex; flex-wrap: wrap; gap: 6px 18px; font-size: 12.5px; color: var(--muted); }
 .steps b { color: var(--c); font-weight: 700; margin-right: 4px; }
 .sub2 { color: var(--muted); font-size: 12.5px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
@@ -555,7 +557,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
 
   <div class="grid">
     <main>
-      <div class="tabs" id="tabs" role="tablist" hidden></div>
+      <div class="tabs" id="tabbar" hidden><div class="tabset" id="tabs" role="tablist"></div><button class="tab guide" id="guideBtn" title="เปิดคู่มือ — บันทึกหรือพิมพ์ได้จากแถบเครื่องมือของคู่มือ"></button></div>
       <div id="slots"></div>
     </main>
 
@@ -752,6 +754,9 @@ function renderWorkspace() {
       <div><div class="t">${esc(c.label)}</div>${c.desc ? `<div class="d">${esc(c.desc)}</div>` : ""}</div>
       <span class="switch"><input type="checkbox" data-toggle="${esc(c.option)}"><span></span></span></label>`).join("");
   $("tabs").hidden = d.modes.length < 2;
+  $("tabbar").hidden = $("tabs").hidden && !d.guide;
+  $("guideBtn").hidden = !d.guide;
+  $("guideBtn").innerHTML = `${icon("book", 18)}<span>คู่มือการทำ ${esc(d.name)}</span>`;
   $("tabs").innerHTML = d.modes.map((m) =>
     `<button class="tab${cls(m.color || (d.forms ? d.color : ""))}" data-mode="${esc(m.id)}" role="tab">${icon(m.icon || "upload", 18)}${esc(m.label)}</button>`).join("");
   $("slots").innerHTML = (d.form ? formCardHtml(d) : "") + d.slots.map((s) => `
@@ -1572,7 +1577,7 @@ function renderPanel() {
     c.hidden = !n || c.dataset.count === d.id;
     c.textContent = n;
   });
-  document.querySelectorAll(".tab").forEach((t) => pickOne(t, "aria-selected", t.dataset.mode === mode()));
+  document.querySelectorAll(".tab[data-mode]").forEach((t) => pickOne(t, "aria-selected", t.dataset.mode === mode()));
   for (const s of d.slots) {
     const el = document.querySelector(`[data-slot="${CSS.escape(s.id)}"]`);
     if (!el) continue;
@@ -2017,7 +2022,8 @@ let pvBack = "";
 function showPreviewBox() {
   const el = document.activeElement;
   if ($("pv").hidden) pvBack = el?.dataset?.preview ? `[data-preview="${el.dataset.preview}"]`
-    : el?.dataset?.fview ? `[data-fview="${CSS.escape(el.dataset.fview)}"]` : "[data-fpreview]";
+    : el?.dataset?.fview ? `[data-fview="${CSS.escape(el.dataset.fview)}"]` : el?.id === "guideBtn" ? "#guideBtn" : "[data-fpreview]";
+  $("pvTitle").innerHTML = icon("eye", 18) + "ดูตัวอย่างเอกสาร";
   $("pvPrev").hidden = $("pvNext").hidden = true;      // ใช้เฉพาะตอนดูไฟล์ที่วางไว้ (viewFile)
   $("pv").hidden = false;
   $("app").inert = true;
@@ -2059,6 +2065,18 @@ async function openPreview(id) {
     if (seq === pvSeq) pvMessage(`${icon("alert", 28)}<div>สร้างตัวอย่างไม่สำเร็จ: ${esc(e.message)}</div>`, true);
   }
 }
+$("guideBtn").onclick = () => {      // คู่มือของประเภทเอกสารที่เปิดอยู่ (doctypes/<id>/guide.pdf)
+  const name = `คู่มือการทำ ${dt().name}`;
+  pvSeq++;
+  showPreviewBox();
+  $("pvTitle").innerHTML = icon("book", 18) + esc(name);
+  $("pvSub").textContent = "";
+  $("pvHint").textContent = "บันทึกหรือพิมพ์คู่มือได้จากปุ่มบนแถบเครื่องมือของคู่มือ";
+  $("pvNotes").innerHTML = "";
+  $("pvTabs").hidden = true;
+  pvShow({ url: `/guide/${encodeURIComponent(dt().id)}/guide.pdf` });
+  $("pvClose").focus();
+};
 // ดูไฟล์ที่วางไว้ในฟอร์ม (ช่องไฟล์ "key" หรือแถวของตาราง "key|แถว") — ตารางเลื่อนไปแถวถัดไปได้โดยไม่ต้องปิด
 let pvRows = [], pvAt = 0;
 function viewFile(ref) {

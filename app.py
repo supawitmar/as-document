@@ -706,6 +706,16 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "not found"}, 404)
             return self._send(200, f.read_bytes(), "application/pdf",
                               {"Content-Disposition": f"inline; filename*=UTF-8''{quote(f.name)}"})
+        if url.path.startswith("/guide/"):             # /guide/<รหัสประเภทเอกสาร>/<ชื่อ>.pdf
+            try:
+                dt = registry.get(url.path.split("/")[2])
+            except ValueError:
+                return self._json({"error": "not found"}, 404)
+            f = dt.guide_file()
+            if not f:
+                return self._json({"error": "not found"}, 404)
+            return self._send(200, f.read_bytes(), "application/pdf",
+                              {"Content-Disposition": f"inline; filename*=UTF-8''{quote(safe_stem(f'คู่มือการทำ {dt.name}'))}.pdf"})
         if url.path == "/api/downloads_count":
             return self._json({"count": len(new_in_downloads(q.get("doctype", [""])[0]))})
         return self._json({"error": "not found"}, 404)

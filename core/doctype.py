@@ -93,6 +93,7 @@ preview(job, ...) -> ผลแบบเดียวกับ convert ของ j
         'subdir': ชื่อโฟลเดอร์ย่อยในปลายทาง (ใช้เมื่อได้หลายไฟล์)
     hub อ่าน manifest() ใหม่หลังสร้างเอกสารสำเร็จ — ตัวเลือกของ select ที่มาจากข้อมูลที่จำไว้จึงเป็นปัจจุบัน
 """
+import sys
 from dataclasses import dataclass, field
 from pathlib import Path
 
@@ -147,7 +148,12 @@ class DocType:
         return {"id": self.id, "name": self.name, "description": self.description, "icon": self.icon,
                 "color": self.color, "options": dict(self.options), "downloads": self.downloads,
                 "drop_hint": self.drop_hint, "max_mb": self.max_mb, "accept": sorted(self.accept_exts()), "pickers": sorted(self.pickers),
-                "modes": [], "slots": [], **self.ui}
+                "modes": [], "slots": [], **self.ui, "guide": self.guide_file() is not None}
+
+    def guide_file(self):
+        """คู่มือการทำเอกสารประเภทนี้ (guide.pdf ในโฟลเดอร์ของประเภทเอกสาร) — มีไฟล์ = หน้าจอแสดงเมนู "คู่มือการทำ …" · ไม่มี = None"""
+        f = Path(sys.modules[type(self).__module__].__file__).resolve().parent / "guide.pdf"
+        return f if f.exists() else None
 
     # ---------- ประเภทเอกสารต้องเขียน ----------
     def inspect(self, path: Path) -> dict:
