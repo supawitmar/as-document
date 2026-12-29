@@ -85,7 +85,10 @@ class Bt31(DocType):
                        "partner_label": "หนังสือขออนุมัติ", "partner_option": APPROVE_TOGGLE,
                        "partner_check": "ขออนุมัติผู้บังคับบัญชา", "attach_option": ATTACHMENT,
                        "attach_check": "ใช้เอกสารแนบ (ตารางสอน)", "attach_label": "ตารางสอน", "attach_accept": [".pdf"],
-                       "attach_pick": "schedule"}},
+                       "attach_pick": "schedule",
+                       # ผลของช่องติ๊กขออนุมัติต่อรายการ — เฉพาะหนังสือเชิญภาษาไทย (ไม่ติ๊ก = ตัดประโยคแจ้งผู้บังคับบัญชา)
+                       "partner_effect": {"lang": "th", "on": "มีประโยคแจ้งผู้บังคับบัญชา",
+                                          "off": "ไม่มีประโยคแจ้งผู้บังคับบัญชา"}}},
         ],
     }
 

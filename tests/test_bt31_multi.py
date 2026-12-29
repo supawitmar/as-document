@@ -42,6 +42,8 @@ class Manifest(unittest.TestCase):
         for s in slots.values():
             self.assertIn(s["pick"], DOCTYPE.pickers)
         self.assertIn(b["attach_pick"], DOCTYPE.pickers)
+        self.assertEqual(b["partner_effect"], {"lang": "th", "on": "มีประโยคแจ้งผู้บังคับบัญชา",
+                                               "off": "ไม่มีประโยคแจ้งผู้บังคับบัญชา"})
         self.assertNotIn("pdf", DOCTYPE.pickers)
         self.assertNotIn("บฑ.31", DOCTYPE.drop_hint)
 
