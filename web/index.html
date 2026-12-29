@@ -186,10 +186,12 @@ main { display: flex; flex-direction: column; gap: 20px; }
 }
 
 /* ช่องที่ต้องติ๊กตัวเลือกก่อน (gate) แต่ยังไม่ติ๊ก: เทาและใช้ไม่ได้ (ยกเว้นช่องติ๊ก) */
-.slot.off .slot-icon, .slot.off .zone, .slot.off .files { opacity: .55; filter: grayscale(1); }
+.slot.off .slot-icon, .slot.off .files { opacity: .55; filter: grayscale(1); }
 .slot.off .slot-head h2 { color: var(--muted); }
-.slot.off .zone, .slot.off .files { pointer-events: none; user-select: none; }
-.off-note { margin: -6px 20px 16px; font-size: 12.5px; color: var(--muted); display: flex; gap: 6px; align-items: center; }
+.slot.off .files { pointer-events: none; user-select: none; }
+.slot.off .zone, .slot.off .steps, .slot.off .slot-head .sd, .slot:not(.off) .slot-head .gn { display: none; }
+.slot.off .slot-head { padding: 12px 20px; } .slot.off .slot-icon { width: 36px; height: 36px; border-radius: 11px; } .slot.off .slot-icon svg { width: 19px; height: 19px; }
+.slot.over { border-color: var(--c); }
 
 /* ---------- mode tabs ---------- */
 .tabs { display: grid; grid-auto-columns: 1fr; grid-auto-flow: column; gap: 6px; padding: 6px; border-radius: 16px; background: var(--card); border: 1px solid var(--line); box-shadow: var(--shadow); }
@@ -222,13 +224,35 @@ main { display: flex; flex-direction: column; gap: 20px; }
 :root[data-theme="dark"] .ff input, :root[data-theme="dark"] .ff select, :root[data-theme="dark"] .ff textarea { color-scheme: dark; }
 @media (prefers-color-scheme: dark) { :root:not([data-theme="light"]) .ff input, :root:not([data-theme="light"]) .ff select, :root:not([data-theme="light"]) .ff textarea { color-scheme: dark; } }
 .ff textarea { resize: vertical; min-height: 72px; line-height: 1.55; }
-.ff input:focus, .ff select:focus, .ff textarea:focus { outline: 2px solid var(--c); outline-offset: -1px; border-color: transparent; }
-.ff .fh { font-size: 12px; color: var(--muted); }
+.ff input:focus, .ff select:focus, .ff textarea:focus { outline: 2px solid var(--primary); outline-offset: -1px; border-color: transparent; }
+/* คำอธิบาย: ลอยใต้ช่องที่กำลังกรอก (ไม่ดันช่องอื่น) */
+.ff { position: relative; }
+.ff .fh { display: none; position: absolute; top: calc(100% + 4px); left: 0; z-index: 6; max-width: min(420px, 100%); padding: 7px 11px; border-radius: 9px;
+  background: var(--text); color: var(--card); font-size: 12.5px; line-height: 1.5; pointer-events: none; box-shadow: 0 6px 18px rgba(15, 23, 42, .18); }
+.ff:focus-within .fh { display: block; }
+/* ปุ่มใหญ่ให้เลือกหนึ่ง (select style: cards) */
+.fcards { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 10px; }
+.fcards button { padding: 12px 14px; border-radius: 12px; border: 1px solid var(--line); background: var(--card); text-align: left; transition: border-color .15s, background .15s; }
+.fcards button:hover { border-color: var(--primary); }
+.fcards b { display: block; font-size: 15px; font-weight: 600; } .fcards span { font-size: 13px; color: var(--muted); }
+.fcards button.on { border-color: var(--primary); box-shadow: inset 0 0 0 1px var(--primary); background: var(--primary-soft); } .fcards button.on span { color: var(--text); }
+.fgrid > .ff:only-child:has(> .fcards) > .fl { position: absolute; width: 1px; height: 1px; overflow: hidden; clip-path: inset(50%); }      /* ชื่อหมวดบอกแล้ว */
+.ff.err .fcards button { border-color: var(--err); }
+/* หมวดของฟอร์ม: กรอกครบแล้วยุบเป็นสรุป */
+.fsh { display: flex; align-items: center; gap: 10px; min-height: 30px; margin-bottom: 4px; }
+.fsec .fsh h3 { margin: 0; font-size: 15px; } .fsh .chip-btn { margin-left: auto; height: 30px; }
+.fsum { display: flex; gap: 10px; padding: 11px 14px; border-radius: 12px; background: var(--card-soft); border: 1px solid var(--line); font-size: 14px; }
+.fsum > svg { color: var(--ok); margin-top: 3px; } .fsum p { margin: 0; overflow-wrap: anywhere; } .fsum p:first-child { font-weight: 600; } .fsum p + p { font-size: 13px; color: var(--muted); }
+.fsec > .zone { margin-bottom: 10px; }
+.fmanual { font-size: 13.5px; font-weight: 500; color: var(--primary); text-decoration: underline; text-underline-offset: 3px; padding: 4px 2px; }
+.formcard .fbody { gap: 20px; }
 .ff .fe { font-size: 12px; color: var(--err); }
 .ff.err input, .ff.err select, .ff.err textarea { border-color: var(--err); background: var(--err-soft); }
 .ff .fo { margin-top: 6px; }
 .fdate { display: flex; align-items: center; gap: 8px; }
-.fdate input { flex: 0 1 150px; min-width: 126px; } .fdate .thd { font-size: 13px; font-weight: 600; white-space: nowrap; }
+.fdi { position: relative; flex: 0 1 158px; min-width: 132px; } .fdi input[data-date] { padding-right: 36px; font-variant-numeric: tabular-nums; }
+.fdi .cal { position: absolute; right: 3px; top: 3px; bottom: 3px; width: 32px; border-radius: 8px; display: grid; place-items: center; color: var(--muted); } .fdi .cal:hover { color: var(--c); background: var(--card-soft); }
+.fdi .nat { position: absolute; right: 0; bottom: 0; width: 32px; height: 100%; padding: 0; opacity: 0; pointer-events: none; } .fdate .thd { font-size: 13px; font-weight: 600; white-space: nowrap; }
 /* ช่องไฟล์และตารางในฟอร์ม (type: file / table) — แต่ละแถว: ลำดับ, คอลัมน์ข้อความ, ไฟล์ */
 .ft { border: 1px solid var(--line); border-radius: 12px; overflow: hidden; container-type: inline-size; }
 @container (max-width: 650px) { .fpick .p { display: none; } }      /* แคบ: เหลือที่ให้ชื่อคน — จำนวนหน้าดูได้เมื่อชี้ที่ชื่อไฟล์ */
@@ -439,6 +463,9 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .run-panel { padding: 20px; }
 .sum { display: flex; flex-direction: column; gap: 8px; margin-bottom: 14px; }
 .sum > div { display: flex; align-items: center; gap: 10px; font-size: 13.5px; color: var(--muted); }
+.sum > button.sl { display: flex; align-items: center; gap: 10px; width: 100%; text-align: left; font-size: 13.5px; color: var(--muted); }
+.sum > button.sl:hover { color: var(--text); } .sum > button.sl:hover b { text-decoration: underline; text-underline-offset: 3px; }
+.sum b.miss { color: var(--warn); } .sum b.wrong { color: var(--err); }
 .sum .dot { width: 26px; height: 26px; border-radius: 8px; display: grid; place-items: center; background: var(--c-soft); color: var(--c); }
 .sum .dot.plain { background: var(--card-soft); color: var(--muted); }
 .sum b { margin-left: auto; color: var(--text); font-weight: 600; }
@@ -452,6 +479,8 @@ main { display: flex; flex-direction: column; gap: 20px; }
   .run-panel .sum { flex-flow: row wrap; gap: 4px 16px; margin-bottom: 10px; }
   .run-panel .sum > div { gap: 6px; font-size: 13px; } .run-panel .sum > div b { margin-left: 2px; }
   .run-panel .sum .dot { width: 20px; height: 20px; border-radius: 6px; } .run-panel .sum .dot svg { width: 12px; height: 12px; }
+  .run-panel .sum > button.sl { width: auto; gap: 6px; font-size: 13px; } .run-panel .sum > button.sl b { margin-left: 2px; }
+  .run-panel .sum:has(.miss, .wrong) > button.sl:not(:has(.miss, .wrong)) { display: none; }      /* จอแคบ: เหลือเฉพาะหมวดที่ยังขาด */
   .run-panel .sum .fix { width: auto; font-size: 13px; }
   .run-panel { display: flex; flex-wrap: wrap; gap: 8px; } .run-panel > * { flex: 1 1 100%; }
   .run-panel .sum { margin-bottom: 0; } .run-panel .hint { margin: 0; font-size: 12px; }
@@ -479,6 +508,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
   box-shadow: 0 12px 30px rgba(0, 0, 0, .25); display: flex; gap: 10px; align-items: center; transition: .25s; max-width: calc(100% - 32px);
 }
 .toast.on { opacity: 1; transform: translate(-50%, 0); }
+@media (max-width: 900px) { .toast { bottom: auto; top: 16px; width: max-content; max-width: calc(100vw - 32px); } }      /* จอแคบ: แผงปุ่มหลักอยู่ด้านล่าง */
 :is(button, summary, select, a):focus-visible { outline: 2px solid var(--primary); outline-offset: 2px; }
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { animation-duration: .01ms !important; animation-iteration-count: 1 !important; transition-duration: .01ms !important; } }
 </style>
@@ -713,10 +743,9 @@ function renderWorkspace() {
     <section class="card slot${cls(s.color)}" data-slot="${esc(s.id)}">
       <div class="slot-head">
         <div class="slot-icon">${icon(s.icon, 24)}${s.num ? `<span class="num">${esc(s.num)}</span>` : ""}</div>
-        <div><h2>${esc(s.title)}</h2><p>${esc(s.desc || "")}</p></div>
+        <div><h2>${esc(s.title)}</h2><p class="sd">${esc(s.desc || "")}</p>${s.gate_note ? `<p class="gn">${esc(s.gate_note)}</p>` : ""}</div>
         ${s.toggle ? `<label class="want"><input type="checkbox" data-toggle="${esc(s.toggle.option)}"><span class="box">${icon("check", 14)}</span>${esc(s.toggle.label)}</label>` : ""}
       </div>
-      ${s.gate_note ? `<div class="off-note" data-gate-note>${icon("info", 14)}${esc(s.gate_note)}</div>` : ""}
       ${s.steps ? `<div class="steps">${s.steps.map((t, i) => `<span><b>${i + 1}</b>${esc(t)}</span>`).join("")}</div>` : ""}
       <div class="zone" data-zone="${esc(s.id)}">
         <span class="zi">${icon("upload", 26)}</span>
@@ -732,17 +761,23 @@ function renderWorkspace() {
   if (dl) { $("dlLabel").textContent = dl.label; $("dlBtn").title = dl.title || ""; }
 }
 
-// at: ช่องที่ผู้ใช้วางไฟล์ ถ้าไม่ระบุหรือช่องนั้นไม่รับไฟล์ชนิดนี้ จัดลงช่องที่ประเภทเอกสารแนะนำ (it.slot)
-function addItems(list, at) {
+// จัดลงช่องที่ประเภทเอกสารบอก (it.slot) ไม่ว่าจะวางตรงไหน — อยู่คนละแท็บหรืออ่านไม่ออก ใช้ช่องที่วาง (at)
+// open: ผู้ใช้วาง/เลือกไฟล์เอง -> เปิดใช้ช่องที่ยังไม่ติ๊กให้ · ไฟล์ประกอบ (ตารางสอน) เปิดให้เฉพาะเมื่อวางที่ช่องนั้น เพราะตรวจเนื้อหาไม่ได้
+function addItems(list, at, open) {
   let added = 0;
+  const turnOn = {};
   const offSlots = new Set(), addedSlots = new Set();
   for (const it of list) {
     if (state.items.some((x) => x.id === it.id)) continue;
     const d = state.doctypes.find((x) => x.id === it.doctype) || dt();
     const def = (id) => d.slots.find((s) => s.id === id);
-    const s = at && accepts(def(at), it.name) ? at
+    const own = it.ok && d.id === dt().id && def(it.slot);
+    const s = own && slotVisible(own) && accepts(own, it.name) && !(at && (def(at) || {}).companion && accepts(def(at), it.name)) ? own.id
+      : at && accepts(def(at), it.name) ? at
       : def(it.slot) ? it.slot : (d.slots.find((x) => accepts(x, it.name)) || d.slots[0] || {}).id;
     addedSlots.add(s);
+    const g = def(s);
+    if (open && it.ok && g && g.gate && !slotOn(g) && (!g.companion || at === s)) turnOn[g.gate] = g;
     const values = Object.fromEntries((it.fields || []).map((f) => [f.key, f.value || ""]));
     state.items.push({ ...it, values, at: s, st: it.ok ? "ready" : "error", result: null, fresh: true });
     added++;
@@ -750,10 +785,13 @@ function addItems(list, at) {
   // ไฟล์ที่เพิ่มไม่อยู่ในแท็บที่เปิด -> สลับไปแท็บของไฟล์นั้น
   const slots = [...addedSlots].map(slotDef).filter(Boolean);
   if (slots.length && !slots.some(slotVisible) && slots[0].mode) saveOptions({ mode: slots[0].mode });
+  const on = Object.values(turnOn);
+  if (on.length) saveOptions(Object.fromEntries(on.map((g) => [g.gate, true])));
   slots.filter((s) => slotVisible(s) && !slotOn(s)).forEach((s) => offSlots.add(s));
   render();
   const off = [...offSlots][0];
-  if (off) toast(`มี${off.title} — ติ๊ก “${off.toggle ? off.toggle.label : off.gate}” เพื่อแปลงด้วย`, "info");
+  if (on.length) toast(`เพิ่ม ${added} ไฟล์ · ติ๊ก “${on.map((g) => (g.toggle || {}).label || g.title).join("” และ “")}” ให้แล้ว`, "info");
+  else if (off) toast(`มี${off.title} — ติ๊ก “${off.toggle ? off.toggle.label : off.gate}” เพื่อแปลงด้วย`, "info");
   else if (added) toast(`เพิ่ม ${added} ไฟล์`);
   else if (list.length) toast("ไฟล์อยู่ในรายการแล้ว", "alert");
 }
@@ -829,7 +867,7 @@ const fieldShown = (f, values) => !f.show_if || Object.entries(f.show_if).every(
 function formSent(d = dt()) {
   const fs = formState(d);
   const values = Object.fromEntries(formFields(d).map((f) => [f.key, f.type === "table" ? tableRows(f, fs.values[f.key])
-    : f.type === "file" ? fs.values[f.key] || null : fieldShown(f, fs.values) ? fs.values[f.key] ?? "" : ""]));
+    : f.type === "file" ? fs.values[f.key] || null : f.type === "date" && !thaiDate(fs.values[f.key]) ? "" : fieldShown(f, fs.values) ? fs.values[f.key] ?? "" : ""]));
   return d.fmode ? { ...values, mode: d.fmode } : values;
 }
 // ตารางครบทุกแถวเสมอ (แถวว่างก็มี)
@@ -848,7 +886,7 @@ function formDefaults(d = dt()) {
 }
 function formState(d = dt()) {
   const k = d.fkey || d.id;
-  if (!state.forms[k]) state.forms[k] = { values: formDefaults(d), check: null, touched: new Set(), tried: false, result: null, notes: {} };
+  if (!state.forms[k]) state.forms[k] = { values: formDefaults(d), check: null, touched: new Set(), tried: false, result: null, notes: {}, fold: {}, manual: false };
   return state.forms[k];
 }
 // ข้อผิดพลาดฝั่งหน้าจอ (ช่องบังคับ/รูปแบบ) รวมกับผลตรวจของประเภทเอกสาร
@@ -863,14 +901,32 @@ function formErrors(d = dt()) {
     }
     const v = String(fs.values[f.key] ?? "").trim();
     if (f.required && !v) errs[f.key] = errs[f.key] || "กรุณากรอก";
+    else if (v && f.type === "date" && !thaiDate(v)) errs[f.key] = "อ่านวันที่ไม่ออก พิมพ์แบบ 8/12/69 หรือ 8 ธ.ค. 2569";
     else if (v && f.pattern && !new RegExp(f.pattern).test(v)) errs[f.key] = f.pattern_msg || "รูปแบบไม่ถูกต้อง";
   }
   return errs;
 }
 const formReady = (d = dt()) => !!d.form && !Object.keys(formErrors(d)).length && !!formState(d).check;
-// ช่องวันที่ของเบราว์เซอร์แสดงตามภาษาเครื่อง (อาจเป็น เดือน/วัน/ปี ค.ศ.) — กำกับวันที่ไทยไว้ข้างช่อง กันเลือกผิด
+// ช่องวันที่: พิมพ์แบบไทยได้ (วัน/เดือน/ปี) หรือเลือกจากปฏิทิน — เก็บเป็น ISO ส่วนที่ยังอ่านไม่ออกเก็บตามที่พิมพ์
 const TH_MONTHS = "มกราคม กุมภาพันธ์ มีนาคม เมษายน พฤษภาคม มิถุนายน กรกฎาคม สิงหาคม กันยายน ตุลาคม พฤศจิกายน ธันวาคม".split(" ");
 const thaiDate = (v) => { const m = String(v || "").match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? `${+m[3]} ${TH_MONTHS[m[2] - 1]} ${+m[1] + 543}` : ""; };
+const TH_SHORT = "ม.ค. ก.พ. มี.ค. เม.ย. พ.ค. มิ.ย. ก.ค. ส.ค. ก.ย. ต.ค. พ.ย. ธ.ค.".split(" ");
+const shortDate = (v) => { const m = String(v || "").match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? `${+m[3]} ${TH_SHORT[m[2] - 1]} ${+m[1] + 543}` : ""; };
+const typedDate = (v) => { const m = String(v || "").match(/^(\d{4})-(\d\d)-(\d\d)$/); return m ? `${+m[3]}/${+m[2]}/${+m[1] + 543}` : String(v || ""); };
+function readDate(text) {
+  const s = String(text).replace(/[๐-๙]/g, (c) => c.charCodeAt(0) - 0x0E50).trim();
+  let m, d, mo, y;
+  if ((m = s.match(/^(\d{4})-(\d{1,2})-(\d{1,2})$/))) [y, mo, d] = [+m[1], +m[2], +m[3]];
+  else if ((m = s.match(/^(\d{1,2})\s*[/.\-\s]\s*(\d{1,2})\s*[/.\-\s]\s*(\d{4}|\d{2})$/))) [d, mo, y] = [+m[1], +m[2], +m[3]];
+  else if ((m = s.match(/^(\d{1,2})\s*([ก-๎.]+)\s*(?:พ\.?\s*ศ\.?\s*)?(\d{4}|\d{2})$/))) {
+    const name = m[2].replace(/\./g, "");
+    [d, mo, y] = [+m[1], 1 + TH_MONTHS.findIndex((x, i) => x === name || TH_SHORT[i].replace(/\./g, "") === name), +m[3]];
+  } else return "";
+  if (y < 100) { const now = new Date().getFullYear(), be = y + 1957, ce = y + 2000; y = Math.abs(be - now) <= Math.abs(ce - now) ? be : ce; }     // 69 = พ.ศ. 2569, 26 = ค.ศ. 2026 (ปีที่ใกล้ปัจจุบัน)
+  else if (y > 2400) y -= 543;
+  const t = new Date(Date.UTC(y, mo - 1, d));
+  return y > 1900 && y < 2200 && t.getUTCMonth() === mo - 1 && t.getUTCDate() === d ? t.toISOString().slice(0, 10) : "";
+}
 function fieldHtml(f, v, shown = true) {
   const id = "ff_" + f.key;
   let input;
@@ -878,6 +934,9 @@ function fieldHtml(f, v, shown = true) {
   else if (f.type === "file") input = fileZoneHtml(f, v);
   else if (f.type === "textarea") {
     input = `<textarea id="${id}" data-ff="${esc(f.key)}" rows="${f.rows || 3}" placeholder="${esc(f.placeholder || "")}">${esc(v)}</textarea>`;
+  } else if (isCards(f)) {
+    input = `<div class="fcards" role="radiogroup" aria-labelledby="${id}_l">` + f.options.map((o) =>
+      `<button type="button" role="radio" data-card="${esc(f.key)}|${esc(o)}"><b>${esc(o)}</b><span>${esc((f.option_desc || {})[o] || "")}</span></button>`).join("") + `</div>`;
   } else if (f.type === "select") {
     const opts = f.options || [];
     const other = f.allow_other && v && !opts.includes(v);
@@ -886,12 +945,15 @@ function fieldHtml(f, v, shown = true) {
       + (f.allow_other ? `<option value="__other__"${other ? " selected" : ""}>อื่น ๆ (พิมพ์เอง)</option>` : "") + `</select>`
       + (f.allow_other ? `<input class="fo" data-ff-other="${esc(f.key)}" value="${esc(other ? v : "")}" placeholder="พิมพ์เอง"${other ? "" : " hidden"}>` : "");
   } else {
-    input = `<input id="${id}" data-ff="${esc(f.key)}" type="${f.type === "date" ? "date" : "text"}" value="${esc(v)}" placeholder="${esc(f.placeholder || "")}" spellcheck="false">`;
-    if (f.type === "date") input = `<div class="fdate">${input}<span class="thd" aria-live="polite">${esc(thaiDate(v))}</span></div>`;
+    const date = f.type === "date";
+    input = `<input id="${id}" data-ff="${esc(f.key)}"${date ? " data-date" : ""} type="text" value="${esc(date ? typedDate(v) : v)}" placeholder="${esc(f.placeholder || (date ? "เช่น 8/12/69" : ""))}" spellcheck="false"${date ? ' autocomplete="off"' : ""}>`;
+    if (date) input = `<div class="fdate"><span class="fdi">${input}<button type="button" class="cal" data-cal="${esc(f.key)}" title="เลือกจากปฏิทิน" aria-label="เลือก${esc(f.label)}จากปฏิทิน">${icon("calendar", 17)}</button><input type="date" class="nat" data-cal-in="${esc(f.key)}" tabindex="-1" aria-hidden="true"></span><span class="thd" aria-live="polite">${esc(thaiDate(v))}</span></div>`;
   }
-  return `<div class="ff w-${esc(f.width || "full")}" data-ffw="${esc(f.key)}"${shown ? "" : " hidden"}><label class="fl"${["table", "file"].includes(f.type) ? "" : ` for="${id}"`}>${esc(f.label)}${f.required ? "<i>*</i>" : ""}</label>${input}`
-    + `${f.hint ? `<span class="fh">${esc(f.hint)}</span>` : ""}<span class="fe" hidden></span></div>`;
+  if (f.hint) input = input.replace(`id="${id}"`, `id="${id}" aria-describedby="${id}_h"`);
+  return `<div class="ff w-${esc(f.width || "full")}" data-ffw="${esc(f.key)}"${shown ? "" : " hidden"}><label class="fl" id="${id}_l"${["table", "file"].includes(f.type) || isCards(f) ? "" : ` for="${id}"`}>${esc(f.label)}${f.required ? "<i>*</i>" : ""}</label>${input}`
+    + `<span class="fe" hidden></span>${f.hint ? `<span class="fh" id="${id}_h">${esc(f.hint)}</span>` : ""}</div>`;
 }
+const isCards = (f) => f.type === "select" && f.style === "cards";
 // ---------- ช่องไฟล์ และตาราง (แต่ละแถวมีไฟล์ของตัวเองได้) ----------
 const acceptOf = (f) => (f.type === "table" ? (f.files || {}).accept : f.accept) || [".pdf"];
 const pagesText = (x) => (x.pages ? ` · ${x.pages} หน้า` : "");
@@ -1070,25 +1132,75 @@ function renderTableErrors(f, fs, errs) {
   if (all) all.hidden = rowsShown(f, fs) >= f.rows;
 }
 function formCardHtml(d) {
-  const F = d.form, fs = formState(d), pre = F.prefill;
+  const F = d.form, fs = formState(d), pre = F.prefill, inSec = (F.sections || []).some((s) => s.prefill);
+  const zone = pre ? `<div class="zone" data-prefill><span class="zi">${icon("upload", 22)}</span>
+        <div class="zt"><b>${esc(pre.label || "เติมข้อมูลจากไฟล์")}</b><span>${esc(pre.hint || "ลากไฟล์มาวางที่นี่ ระบบจะเติมช่องที่อ่านได้ให้ แล้วแก้ไขต่อได้")}</span></div>
+        <button class="btn btn-outline" data-prefill-pick>${icon("plus", 17)}เลือกไฟล์</button></div>` : "";
   return `<section class="card slot formcard${d.forms ? " plain" : ""}${cls(d.color)}" data-form>
     <div class="slot-head">${d.forms ? "" : `<div class="slot-icon">${icon(d.icon, 24)}</div>`}
       <div><h2>${esc(F.title || d.name)}</h2><p>${esc(F.desc || "กรอกข้อมูลครั้งเดียว ระบบเติมลงเอกสารทุกฉบับให้")}</p></div></div>
     <div class="fbody">
-      ${pre ? `<div class="zone" data-prefill><span class="zi">${icon("upload", 22)}</span>
-        <div class="zt"><b>${esc(pre.label || "เติมข้อมูลจากไฟล์")}</b><span>${esc(pre.hint || "ลากไฟล์มาวางที่นี่ ระบบจะเติมช่องที่อ่านได้ให้ แล้วแก้ไขต่อได้")}</span></div>
-        <button class="btn btn-outline" data-prefill-pick>${icon("plus", 17)}เลือกไฟล์</button></div>` : ""}
-      ${d.forms ? "<div data-fresult></div>" : ""}
+      <div data-fresult></div>
+      ${inSec ? "" : zone}
       <div data-fwarn></div>
-      ${(F.sections || []).map((sec) => `<div class="fsec">${sec.title ? `<h3>${esc(sec.title)}</h3>` : ""}${sec.desc ? `<p class="fsd">${esc(sec.desc)}</p>` : ""}
+      ${(F.sections || []).map((sec, i) => `<div class="fsec" data-sec="${i}">${sec.title ? `<div class="fsh"><h3>${esc(sec.title)}</h3>${sec.summary ? `<button class="chip-btn" data-fold="${i}" hidden></button>` : ""}</div>` : ""}<div class="fsum" hidden></div>
+        ${sec.prefill ? zone + `<button class="fmanual" data-manual hidden>ไม่มีไฟล์ กรอกเอง</button>` : ""}${sec.desc ? `<p class="fsd">${esc(sec.desc)}</p>` : ""}
         <div class="fgrid">${(sec.fields || []).map((f) => fieldHtml(f, fs.values[f.key] ?? "", fieldShown(f, fs.values))).join("")}</div></div>`).join("")}
       <div class="preview" data-fout hidden></div>
       <div class="factions">
         <button class="chip-btn pv" data-fpreview>${icon("eye", 15)}ดูตัวอย่าง</button>
         <button class="chip-btn" data-fclear>${icon("refresh", 15)}${esc(F.clear_label || "ล้างฟอร์ม")}</button>
       </div>
-      ${d.forms ? "" : "<div data-fresult></div>"}
     </div></section>`;
+}
+// หมวดของฟอร์ม: ช่องที่ยังขาด (missing) / กรอกแล้วแต่ผิด (wrong)
+function secState(d, sec, errs) {
+  const fs = formState(d), shown = (sec.fields || []).filter((f) => fieldOpen(f, fs.values));
+  const bad = shown.filter((f) => errs[f.key]);
+  const missing = bad.filter((f) => !String(fs.values[f.key] ?? "").trim()).length;
+  return { shown, bad, missing, wrong: bad.length - missing, blank: shown.every((f) => !fs.values[f.key]) };
+}
+// กรอกครบ = ยุบเป็นสรุป (ตอนเปิดฟอร์มและหลังเติมจากไฟล์ — ไม่ยุบเองระหว่างพิมพ์) · มีช่องผิด = กางเสมอ
+function renderSections(d, fs, errs) {
+  ((d.form || {}).sections || []).forEach((sec, i) => {
+    const el = document.querySelector(`[data-sec="${i}"]`), st = secState(d, sec, errs);
+    if (!el) return;
+    el.hidden = !st.shown.length;
+    if (sec.prefill && !st.blank) fs.manual = true;
+    const wait = !!sec.prefill && !fs.manual;      // ยังไม่วางไฟล์และยังไม่เลือกกรอกเอง
+    if (sec.summary) fs.fold[i] = !st.bad.length && (fs.fold[i] ?? true);
+    const folded = !!sec.summary && fs.fold[i];
+    el.querySelector(".fgrid").hidden = folded || wait;
+    if (el.querySelector(".fsd")) el.querySelector(".fsd").hidden = folded;
+    if (sec.prefill) { el.querySelector("[data-prefill]")?.toggleAttribute("hidden", folded); el.querySelector("[data-manual]").hidden = !wait; }
+    if (!sec.summary) return;
+    const b = el.querySelector("[data-fold]"), sum = el.querySelector(".fsum");
+    b.hidden = !!st.bad.length || wait;
+    b.textContent = folded ? "แก้ไข" : "ยุบ";
+    b.setAttribute("aria-expanded", !folded);
+    sum.hidden = !folded;
+    const by = Object.fromEntries(st.shown.map((f) => [f.key, f]));
+    sum.innerHTML = folded ? icon("check", 17) + `<div>${sec.summary.map((keys) => keys.map((k) => by[k] && (by[k].type === "date" ? shortDate(fs.values[k]) : fs.values[k])).filter(Boolean).join(" · "))
+      .filter(Boolean).map((t) => `<p>${esc(t)}</p>`).join("")}</div>` : "";
+  });
+}
+// แผงขวาของฟอร์มเดี่ยว: ทีละหมวด กดแล้วไปที่ช่องที่ขาด
+function sectionSummary(d, fs) {
+  const errs = formErrors(d);
+  return (d.form.sections || []).map((sec, i) => {
+    const st = secState(d, sec, errs), done = !st.bad.length;
+    if (!st.shown.length || !sec.title) return "";
+    const only = st.shown.length === 1 && String(fs.values[st.shown[0].key] || "");
+    const text = done ? (only && only.length < 24 ? only : "ครบ") : [st.missing && `ขาด ${st.missing}`, st.wrong && `ต้องแก้ ${st.wrong}`].filter(Boolean).join(" · ") + " ช่อง";
+    return `<button class="sl" data-goto="${i}"><span class="dot${done ? " done" : " plain"}">${icon(done ? "check" : "form", 15)}</span>${esc(sec.title)}<b class="${done ? "" : st.wrong ? "wrong" : "miss"}">${esc(text)}</b></button>`;
+  }).join("");
+}
+function gotoSection(i) {
+  const d = dt(), fs = formState(d), sec = d.form.sections[i], el = document.querySelector(`[data-sec="${i}"]`), st = secState(d, sec, formErrors(d));
+  el.scrollIntoView({ block: st.shown.length > 5 ? "start" : "center" });
+  const f = st.bad[0] && !(sec.prefill && !fs.manual) && document.querySelector(`[data-ffw="${CSS.escape(st.bad[0].key)}"]`);
+  if (f) f.scrollIntoView({ block: "center" });
+  (f ? f.querySelector("input, select, textarea, button") : [...el.querySelectorAll("button, input, select, textarea")].find((x) => x.offsetParent && x.tabIndex >= 0))?.focus({ preventScroll: true });
 }
 // อัปเดตเฉพาะข้อความผิด/คำเตือน/ชื่อไฟล์/ผลลัพธ์ — ไม่วาดช่องกรอกใหม่ (ไม่เสียตำแหน่งเคอร์เซอร์)
 function renderFormState() {
@@ -1100,17 +1212,22 @@ function renderFormState() {
     if (!w) continue;
     w.hidden = !fieldOpen(f, fs.values);
     if (f.type === "date") w.querySelector(".thd").textContent = thaiDate(fs.values[f.key]);
-    const show = errs[f.key] && (fs.tried || fs.touched.has(f.key));
-    if (f.type === "table") renderTableErrors(f, fs, errs);
+    const inp = w.querySelector("input, select, textarea");
+    const show = errs[f.key] && (fs.tried || fs.touched.has(f.key)) && !(f.type === "date" && document.activeElement === inp);      // วันที่: รอพิมพ์จบก่อนบอกว่าผิด
+    if (isCards(f)) {
+      w.classList.toggle("err", !!show);
+      const all = [...w.querySelectorAll("[data-card]")], cur = all.findIndex((b) => b.dataset.card === `${f.key}|${fs.values[f.key]}`);
+      all.forEach((b, i) => { pickOne(b, "aria-checked", i === cur); if (cur < 0 && !i) b.tabIndex = 0; });
+    } else if (f.type === "table") renderTableErrors(f, fs, errs);
     else if (f.type !== "file") {
       w.classList.toggle("err", !!show);
-      w.querySelector("input, select, textarea").setAttribute("aria-invalid", !!show);
+      inp.setAttribute("aria-invalid", !!show);
     }
     const e = w.querySelector(".fe");
     e.hidden = !show;
     e.textContent = show ? errs[f.key] : "";
   }
-  document.querySelectorAll("[data-form] .fsec").forEach((s) => { s.hidden = !s.querySelector(".ff:not([hidden])"); });
+  renderSections(d, fs, errs);
   const c = fs.check || {};
   document.querySelector("[data-fwarn]").innerHTML = notesHtml(fs.notes.data) + [...(fs.notes.files || []), ...(c.warnings || [])].map((t) => `<div class="note">${icon("alert", 14)}${esc(t)}</div>`).join("");
   const outs = c.outputs_preview || [];
@@ -1122,18 +1239,11 @@ function renderFormState() {
   pv.title = formReady(d) ? "ดูหน้าตาเอกสารก่อนสร้างไฟล์" : "กรอกข้อมูลให้ครบก่อน";
   const r = fs.result;
   let html = "";
-  if (r && r.ok && d.forms) {
+  if (r && r.ok) {
     const outs = r.outputs || [], n = outs.reduce((k, o) => k + !!o.docx + !!o.pdf, 0);
     html = `<div class="fresult top"><div class="rh">${icon("check", 19)}<b>เสร็จแล้ว ได้ ${n} ไฟล์</b><button class="btn btn-outline" data-reveal="${esc(r.docx)}">${icon("folder", 17)}เปิดโฟลเดอร์</button></div>${notesHtml(r.notes)}<div class="actions">`
       + outs.map((o) => ["pdf", "docx"].filter((e) => o[e]).map((e) =>
-        `<button class="chip-btn" data-open="${esc(o[e])}" title="${esc(o.kind)}">${icon(e === "pdf" ? "pdf" : "word", 15)}${esc(outs.length > 3 ? o.label : o.kind)}</button>`).join("")).join("") + `</div></div>`;
-  } else if (r && r.ok) {
-    html = `<div class="fresult"><b>${icon("check", 15)} สร้างเอกสารแล้ว</b>${notesHtml(r.notes)}<div class="actions">`
-      + (r.outputs || []).map((o) => {
-        const k = o.label ? `<span class="k">${esc(o.label)}</span>` : "";
-        return (o.docx ? `<button class="chip-btn" data-open="${esc(o.docx)}" title="${esc(o.kind)} (Word)">${icon("word", 15)}${k}Word</button>` : "")
-          + (o.pdf ? `<button class="chip-btn" data-open="${esc(o.pdf)}" title="${esc(o.kind)} (PDF)">${icon("pdf", 15)}${k}PDF</button>` : "");
-      }).join("") + (r.docx ? `<button class="chip-btn" data-reveal="${esc(r.docx)}" title="แสดงในโฟลเดอร์">${icon("folder", 15)}</button>` : "") + `</div></div>`;
+        `<button class="chip-btn" data-open="${esc(o[e])}" title="${esc(o.kind)}">${icon(e === "pdf" ? "pdf" : "word", 15)}${esc(outs.length > 3 ? o.label : o.kind)}${o.docx && o.pdf ? (e === "pdf" ? " (PDF)" : " (Word)") : ""}</button>`).join("")).join("") + `</div></div>`;
   } else if (r) {
     html = `<div class="note err">${esc(r.error || "สร้างเอกสารไม่สำเร็จ")}</div>`;
   }
@@ -1141,16 +1251,18 @@ function renderFormState() {
 }
 // กรอกไม่ครบ: บอกจำนวน แล้วพาไปช่องแรกที่ผิด (ฟอร์มยาวกว่าหน้าจอ)
 function showFormErrors() {
+  formState().manual = true;
   renderFormState();
   const bad = document.querySelectorAll(".ff.err:not([hidden]), .ftr .bad, .ff:not(.err):not([hidden]) > .fe:not([hidden])");
   bad[0]?.scrollIntoView({ block: "center" });
-  (bad[0]?.matches("input, button") ? bad[0] : bad[0]?.querySelector("input, select, textarea"))?.focus({ preventScroll: true });
+  (bad[0]?.matches("input, button") ? bad[0] : bad[0]?.querySelector("input, select, textarea, button"))?.focus({ preventScroll: true });
   toast(bad.length ? `ยังขาดหรือผิด ${bad.length} ช่อง (กรอบแดง) — พามาที่ช่องแรกแล้ว` : "กำลังตรวจข้อมูล ลองกดอีกครั้ง", "alert");
 }
 let formTimer;
 function formChanged(key) {
   const d = dt(), fs = formState(d);
   if (key) fs.touched.add(key);
+  if (key && (fs.check || {}).errors) delete fs.check.errors[key];      // ผลตรวจของค่าเก่า — รอผลรอบใหม่
   fs.result = null;                     // แก้ข้อมูลหลังสร้าง = ต้องสร้างใหม่ (ไฟล์ชื่อเดิมจะถูกเขียนทับ)
   clearTimeout(formTimer);
   formTimer = setTimeout(checkForm, 350);
@@ -1178,11 +1290,13 @@ async function prefillForm(req) {
     const keys = Object.keys(r.values || {}).filter((k) => formFields(d).some((f) => f.key === k));
     if (!keys.length) return toast((r.notes || [])[0] || "ไม่พบข้อมูลที่เติมได้ในไฟล์นี้", "alert");
     keys.forEach((k) => { fs.values[k] = String(r.values[k] ?? ""); fs.touched.add(k); });
+    fs.check = null;      // ผลตรวจเดิมเป็นของค่าก่อนเติม
+    fs.fold = {};
     fs.result = null;
     renderWorkspace();
     renderPanel();
     checkForm();
-    toast(`เติมข้อมูลให้ ${keys.length} ช่อง — ตรวจทานก่อนสร้างเอกสาร` + ((r.notes || []).length ? ` · ${r.notes[0]}` : ""), "info");
+    toast(`เติมข้อมูลนักศึกษาให้ ${keys.length} ช่อง — ตรวจทานก่อนสร้างเอกสาร` + ((r.notes || []).length ? ` · ${r.notes[0]}` : ""), "info");
   } catch (e) { toast(e.message, "alert"); }
 }
 async function convertForm() {
@@ -1203,7 +1317,7 @@ async function convertForm() {
     if (r.ok) {
       state.lastOutput = r.docx;
       try { state.settings = (await api("/api/settings", {})).settings; } catch (_) {}     // ค่าที่จำไว้ (remember)
-      toast(d.forms ? "เสร็จแล้ว" : "สร้างเอกสารเรียบร้อย", "check");
+      toast("เสร็จแล้ว", "check");
       $("hint").textContent = d.form.fixed_output ? "เปิดไฟล์ได้จากปุ่มในฟอร์ม" : `กดปุ่ม ${FMT_LABEL[fmt()] || "Word"} ในฟอร์มเพื่อเปิดไฟล์`;
     } else {
       toast("สร้างเอกสารไม่สำเร็จ", "alert");
@@ -1217,7 +1331,7 @@ async function convertForm() {
     watchProgress(false);
     renderFormState();
     renderPanel();
-    if (d.forms && fs.result) document.querySelector("[data-fresult]")?.scrollIntoView({ block: "center" });      // ผลอยู่บนตาราง — พาไปดู
+    if (fs.result) document.querySelector("[data-fresult]")?.scrollIntoView({ block: "center" });      // ผลอยู่บนตาราง — พาไปดู
   }
 }
 function clearForm() {
@@ -1263,7 +1377,7 @@ function formSummary(d, fs) {
   let bad = 0, look = 0, html = "";
   for (const f of formFields(d)) {
     const v = fs.values[f.key];
-    if (f.type === "date") html += line(!!v, f.label, thaiDate(v) || "ยังไม่ได้เลือก", "calendar");
+    if (f.type === "date") html += line(!!thaiDate(v), f.label, thaiDate(v) || "ยังไม่ได้เลือก", "calendar");
     else if (f.type === "file") html += line(!!v && !errs[f.key], f.label, v ? `${v.pages || "?"} หน้า` : "ยังไม่ได้วาง", "upload");
     else if (f.type === "table") {
       const rows = tableRows(f, v), n = rows.filter((r) => rowHasText(f, r)).length, nf = rows.filter((r) => r.file).length;
@@ -1296,8 +1410,6 @@ function renderPanel() {
     if (!el) continue;
     el.hidden = !slotVisible(s);
     el.classList.toggle("off", !slotOn(s));
-    const note = el.querySelector("[data-gate-note]");
-    if (note) note.hidden = slotOn(s);
     const pick = el.querySelector("[data-pick]");
     if (pick) pick.disabled = !slotOn(s);
   }
@@ -1324,6 +1436,7 @@ function renderPanel() {
     $("sum").innerHTML = `<div class="${ready ? "" : "dim"}"><span class="dot${cls(d.color)}">${icon(d.icon, 15)}</span>ข้อมูลในฟอร์ม<b>${ready ? "ครบแล้ว" : miss ? `ยังขาด/ผิด ${miss} ${d.forms ? "จุด" : "ช่อง"}` : "กำลังตรวจ…"}</b></div>`
       + (n ? `<div><span class="dot plain">${icon("file", 15)}</span>เอกสารที่จะได้<b>${n} ${d.form.fixed_output ? "ไฟล์" : "ฉบับ"}</b></div>` : "");
     if (d.forms) $("sum").innerHTML = formSummary(d, fs);
+    else $("sum").innerHTML = sectionSummary(d, fs) + (n ? `<div><span class="dot plain">${icon("file", 15)}</span>เอกสารที่จะได้<b>${n} ฉบับ</b></div>` : "");
     $("runBtn").disabled = state.busy;
     $("runLabel").textContent = state.busy ? "กำลังทำงาน…" : (d.form.submit_label || "สร้างเอกสาร");
   }
@@ -1487,7 +1600,8 @@ $("destFolder").onclick = async () => {
     if (path) saveSettings({ dest: "folder", outdir: path });
   } catch (e) { toast(e.message, "alert"); }
 };
-$("sum").addEventListener("click", (e) => { if (e.target.closest("[data-show-look]")) document.querySelector(".ftr:not([hidden]) .rw:not([hidden])")?.parentElement.scrollIntoView({ block: "center" });
+$("sum").addEventListener("click", (e) => { const go = e.target.closest("[data-goto]"); if (go) return gotoSection(Number(go.dataset.goto));
+  if (e.target.closest("[data-show-look]")) document.querySelector(".ftr:not([hidden]) .rw:not([hidden])")?.parentElement.scrollIntoView({ block: "center" });
   if (e.target.closest("[data-show-errors]")) { formState().tried = true; showFormErrors(); } });
 $("folderBtn").onclick = () => api("/api/reveal", { path: state.lastOutput }).catch((e) => toast(e.message, "alert"));
 
@@ -1535,9 +1649,15 @@ main.addEventListener("input", (e) => {
       const o = document.querySelector(`[data-ff-other="${CSS.escape(key)}"]`);
       if (o) o.hidden = true;
       fs.values[key] = ff.value;
-    } else fs.values[key] = ff.value;
+    } else fs.values[key] = "date" in ff.dataset ? readDate(ff.value) || ff.value : ff.value;
     if (ff.value && (fieldOf(key) || {}).fills) return runFill(key).then(redrawForm);
     return formChanged(key);
+  }
+  const nat = e.target.closest("[data-cal-in]");
+  if (nat) {
+    formState().values[nat.dataset.calIn] = nat.value;
+    $("ff_" + nat.dataset.calIn).value = typedDate(nat.value);
+    return formChanged(nat.dataset.calIn);
   }
   const inp = e.target.closest("input[data-field]");
   if (!inp) return;
@@ -1551,13 +1671,40 @@ main.addEventListener("input", (e) => {
   if (row) row.innerHTML = statusHtml(it);
   renderPanel();
 });
+main.addEventListener("focusout", (e) => {      // พิมพ์วันที่จบ: แสดงเป็น วัน/เดือน/ปี พ.ศ. หรือบอกว่าอ่านไม่ออก
+  const i = e.target.closest?.("input[data-date]");
+  if (!i) return;
+  i.value = typedDate(formState().values[i.dataset.ff]);
+  setTimeout(renderFormState);
+});
 main.addEventListener("click", async (e) => {
   const b = e.target.closest("button");
   if (!b) return;
   try {
+    if (b.dataset.card) {
+      const [key, v] = b.dataset.card.split("|");
+      formState().values[key] = v;
+      return formChanged(key);
+    }
+    if (b.dataset.cal) {
+      const n = document.querySelector(`[data-cal-in="${CSS.escape(b.dataset.cal)}"]`), v = formState().values[b.dataset.cal];
+      n.value = thaiDate(v) ? v : "";
+      return n.showPicker();
+    }
+    if (b.dataset.fold) {
+      const fs = formState(), i = b.dataset.fold;
+      fs.fold[i] = !fs.fold[i];
+      renderFormState();
+      return fs.fold[i] ? undefined : document.querySelector(`[data-sec="${i}"] .fgrid`)?.querySelector("input, select, textarea")?.focus();
+    }
+    if ("manual" in b.dataset) {
+      formState().manual = true;
+      renderFormState();
+      return b.closest(".fsec").querySelector(".fgrid input, .fgrid select")?.focus();
+    }
     if (b.dataset.pick) {
       const s = slotDef(b.dataset.pick);
-      addItems((await api("/api/pick_files", { doctype: dt().id, pick: s.pick })).items, s.id);
+      addItems((await api("/api/pick_files", { doctype: dt().id, pick: s.pick })).items, s.id, true);
     } else if (b.dataset.remove) {
       state.items = state.items.filter((x) => x.id !== b.dataset.remove);
       render();
@@ -1760,7 +1907,7 @@ const zoneOf = (e) => {
   if (fd) return fd;
   if (dt().form && (dt().form.prefill) && e.target.closest?.("[data-form]")) return document.querySelector("[data-prefill]");
   const slot = e.target.closest?.(".slot");
-  return slot && !slot.classList.contains("off") ? slot.querySelector(".zone") : null;
+  return !slot ? null : slot.classList.contains("off") ? slot : slot.querySelector(".zone");
 };
 let overZone = null;
 function setOver(z) {
@@ -1772,8 +1919,7 @@ function setOver(z) {
 window.addEventListener("dragover", (e) => {
   if (!isFileDrag(e)) return;
   e.preventDefault();
-  const off = e.target.closest?.(".slot.off");
-  e.dataTransfer.dropEffect = off ? "none" : "copy";
+  e.dataTransfer.dropEffect = "copy";
   setOver(zoneOf(e));
 });
 window.addEventListener("dragleave", (e) => { if (!e.relatedTarget) setOver(null); });
@@ -1798,15 +1944,11 @@ window.addEventListener("drop", async (e) => {
         return data;
       }));
   }
-  const offSlot = e.target.closest?.(".slot.off");
-  if (offSlot) {
-    const s = slotDef(offSlot.dataset.slot);
-    return toast(`ติ๊ก “${s.toggle ? s.toggle.label : s.gate}” ก่อน จึงจะวางไฟล์ในช่องนี้ได้`, "info");
-  }
+  const at = zone ? zone.dataset.zone || zone.dataset.slot : undefined;
   let files = [...e.dataTransfer.files].filter((f) => dt().accept.includes(ext(f.name)));
   if (!files.length) return toast(dt().drop_hint || "รองรับไฟล์ " + dt().accept.join(" "), "alert");
   // วางในช่อง: ใช้ขนาดสูงสุดของช่องนั้น (ถ้ากำหนด) / วางนอกช่อง: ใช้ของประเภทเอกสาร แล้วโปรแกรมตรวจช่องให้อีกครั้ง
-  const max = (zone && (slotDef(zone.dataset.zone) || {}).max_mb) || dt().max_mb;
+  const max = (slotDef(at) || {}).max_mb || dt().max_mb;
   const big = max ? files.filter((f) => f.size > max * 1048576) : [];
   if (big.length) {      // ไม่ต้องอัปโหลดไฟล์ที่ใหญ่เกินกำหนด
     toast(`${big[0].name} ขนาด ${(big[0].size / 1048576).toFixed(1)} MB เกินกำหนด (ไม่เกิน ${max} MB)`, "alert");
@@ -1818,7 +1960,7 @@ window.addEventListener("drop", async (e) => {
     try { added.push((await uploadRaw(f)).item); }
     catch (err) { toast(err.message, "alert"); }
   }
-  addItems(added, zone ? zone.dataset.zone : undefined);
+  addItems(added, at, true);
 });
 
 // ---------- theme ----------
