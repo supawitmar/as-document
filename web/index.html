@@ -817,10 +817,16 @@ function batchRows() {
   const s = batchSlot(), b = s.batch, list = mine().filter((x) => x.at === s.id);
   const isPartner = (x) => x.ok && x.slot === b.partner;
   const rows = list.filter((x) => !isPartner(x)).map((x) => ({ lead: x, main: x, partner: null })), alone = [];
-  // คู่ที่ผู้ใช้เลือกเองมาก่อน แล้วจึงจับคู่ที่ pair ตรงกันพอดี (ไม่เดา)
-  for (const p of list.filter(isPartner).sort((a, c) => !!c.pairWith - !!a.pairWith)) {
-    const r = rows.find((x) => x.main.ok && x.main.slot === b.main && !x.partner && (p.pairWith ? x.main.id === p.pairWith : p.pair && p.pair === x.main.pair));
-    if (r) r.partner = p; else alone.push({ lead: p, main: null, partner: p });
+  // คู่ที่ผู้ใช้เลือกเองมาก่อน แล้วจึงจับคู่ที่ pair ตรงกันและเหลืออย่างละ 1 ฉบับพอดี (มีหลายฉบับ = ไม่เดา ให้ผู้ใช้เลือก)
+  const free = (x) => x.main.ok && x.main.slot === b.main && !x.partner, rest = [];
+  for (const p of list.filter(isPartner)) {
+    const r = p.pairWith && rows.find((x) => free(x) && x.main.id === p.pairWith);
+    if (r) r.partner = p; else rest.push(p);
+  }
+  for (const p of rest) {
+    const same = p.pair ? rows.filter((x) => free(x) && x.main.pair === p.pair) : [];
+    if (same.length === 1 && rest.filter((x) => x.pair === p.pair).length === 1) same[0].partner = p;
+    else alone.push({ lead: p, main: null, partner: p, many: same.length > 0 });
   }
   return [...rows, ...alone];
 }
@@ -878,7 +884,7 @@ function batchRowHtml(r, i, rows) {
   if (!r.main) {
     const same = (x) => (x.main.pair || "").split(" ").filter((w) => (it.pair || "").split(" ").includes(w)).length;      // ใกล้เคียงที่สุดขึ้นก่อน
     const free = rows.filter((x) => x.main && x.main.ok && x.main.slot === b.main && !x.partner).sort((x, y) => same(y) - same(x));
-    html += note(`ยังไม่พบ${esc(b.main_label)}ที่ชื่ออาจารย์และวิชาตรงกัน${free.length ? ` — ถ้าเป็นคู่กับรายการอื่น เลือกที่นี่ <select data-bpair="${it.id}" aria-label="จับคู่กับรายการ"${locked}><option value="">— เลือกรายการ —</option>${free.map((x) => `<option value="${x.main.id}">รายการที่ ${rows.indexOf(x) + 1} ${esc(x.main.subtitle || x.main.name)}</option>`).join("")}</select>` : " — วางเพิ่มได้"}`);
+    html += note(`${r.many ? `มีหนังสือของอาจารย์และวิชานี้มากกว่า 1 ฉบับ จึงไม่จับคู่ให้` : `ยังไม่พบ${esc(b.main_label)}ที่ชื่ออาจารย์และวิชาตรงกัน`}${free.length ? ` — ถ้าเป็นคู่กับรายการอื่น เลือกที่นี่ <select data-bpair="${it.id}" aria-label="จับคู่กับรายการ"${locked}><option value="">— เลือกรายการ —</option>${free.map((x) => `<option value="${x.main.id}">รายการที่ ${rows.indexOf(x) + 1} ${esc(x.main.subtitle || "")} (${esc(x.main.name)})</option>`).join("")}</select>` : " — วางเพิ่มได้"}`);
   }
   const twin = r.main && it.pair ? rows.findIndex((x) => x.main && x !== r && x.main.pair === it.pair && x.main.slot === it.slot) : -1;
   if (twin >= 0) html += note(`อาจารย์และวิชาเดียวกับรายการที่ ${twin + 1} — ตรวจว่าไม่ได้วางไฟล์ซ้ำ ถ้าสร้างทั้งคู่ ฉบับหลังจะมีเลขต่อท้ายชื่อไฟล์`);
