@@ -11,6 +11,7 @@ import datetime as dt
 import re
 
 from core.doctype import field_shown
+from core.student_profile import full_name
 from core.text import clean
 from core.thaidate import money, parse_date, parse_money, thai_date
 
@@ -134,6 +135,6 @@ def check(values: dict) -> tuple:
     for a, b, msg in order:
         if d[a] and d[b] and d[b] < d[a]:
             warnings.append(f"{msg} ({FIELDS[a]['label']} {thai_date(d[a])} · {FIELDS[b]['label']} {thai_date(d[b])})")
-    if v["student"] and not re.match(r"(นาย|นาง|ว่าที่|Mr|Ms|Mrs|Miss)", v["student"]):
+    if v["student"] and not re.match(r"(นาย|นาง|ว่าที่|Mr|Ms|Mrs|Miss)", full_name(v["student"])):   # "น.ส.…" มีคำนำหน้า
         warnings.append("ชื่อนักศึกษาไม่มีคำนำหน้า (นาย / นาง / นางสาว)")
     return errors, warnings

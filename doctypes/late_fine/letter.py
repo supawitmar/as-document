@@ -12,7 +12,7 @@
 import re
 from dataclasses import dataclass
 
-from core.student_profile import faculty_name, full_title, head_of, strip_prefix
+from core.student_profile import faculty_name, full_name, full_title, head_of, strip_prefix
 from core.text import clean, safe_stem
 from core.thaidate import baht_text, money, parse_date, parse_money, thai_date
 
@@ -109,11 +109,17 @@ class Request:
         return [f"ประธานหลักสูตร{self.program}", f"{self.advisor} อาจารย์ที่ปรึกษาวิทยานิพนธ์หลัก"]
 
 
+TITLE = r"(?:น\.\s*ส\.|นางสาว|นาง|นาย)"       # คำนำหน้าที่ผู้ใช้อาจพิมพ์ต่างกันระหว่างช่องเรื่องกับช่องชื่อ
+
+
 def subject_of(s: str, student: str) -> str:
-    """เรื่องของหนังสือหลักสูตร: ตัด "เรื่อง" ข้างหน้า และ "ของ <ชื่อนักศึกษา>" ท้าย (ระบบต่อให้เอง)"""
+    """เรื่องของหนังสือหลักสูตร: ตัด "เรื่อง" ข้างหน้า และ "ของ <ชื่อนักศึกษา>" ท้าย (ระบบต่อให้เอง)
+    ชื่อท้ายเรื่องจะพิมพ์ "น.ส." / "นางสาว" / เว้นวรรคต่างจากช่องชื่อก็ตัดได้"""
     s = strip_prefix(clean(s), "เรื่อง")
-    if student and s.endswith(student):
-        s = clean(s[: -len(student)])
+    bare = re.sub(rf"^{TITLE}\s*", "", full_name(student))
+    if bare:
+        name = r"\s*".join(map(re.escape, bare.split()))
+        s = clean(re.sub(rf"\s*{TITLE}?\s*{name}$", "", s))
     return clean(re.sub(r"\s*ของ$", "", s))
 
 
@@ -130,6 +136,7 @@ def make_request(values: dict) -> Request:
     v["faculty"] = faculty_name(v["faculty"])
     v["to"] = v["to"] or head_of(v["faculty"])
     v["advisor"] = full_title(v["advisor"])
+    v["student"] = full_name(v["student"])                  # น.ส. -> นางสาว ในเนื้อเอกสาร (เจ้าของ 29 ธ.ค. 2569)
     v["prog_subject"] = subject_of(v["prog_subject"], v["student"])
     days = parse_days(v["late_days"])
     v["late_days"] = f"{days:,}" if days else v["late_days"]
@@ -150,16 +157,14 @@ MISS = re.compile(r"^(?:นางสาว|น\.\s*ส\.)\s*")
 
 
 def file_name(student: str) -> str:
-    """ชื่อนักศึกษาในชื่อไฟล์หนังสือแจ้งผล: นางสาว / น.ส. / น.ส. (เว้นวรรค) -> "น.ส. " (เจ้าของกำหนด 29 ธ.ค. 2569)
-    เฉพาะชื่อไฟล์ — เนื้อหนังสือใช้ชื่อตามที่กรอก · นาย / นาง / คำนำหน้าอื่น และชื่อที่ไม่มีคำนำหน้าคงเดิม"""
+    """ชื่อนักศึกษาในชื่อไฟล์ทั้งสองไฟล์: นางสาว / น.ส. / น.ส. (เว้นวรรค) -> "น.ส. " (เจ้าของกำหนด 29 ธ.ค. 2569)
+    เฉพาะชื่อไฟล์ — เนื้อเอกสารเป็น "นางสาว…" (full_name) · นาย / นาง / คำนำหน้าอื่น และชื่อที่ไม่มีคำนำหน้าคงเดิม"""
     return MISS.sub("น.ส. ", clean(student))
 
 
 def output_stems(r: Request) -> tuple:
-    """(บันทึก, หนังสือแจ้งผล):
-    "บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน" (คงแบบ ext_ebook)
-    "อนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน" (เจ้าของกำหนด 29 ธ.ค. 2569 — ลดหย่อนก็รูปเดียวกัน)"""
-    code = r.program_code.replace("/", "-")
-    memo = safe_stem(f"บันทึกขออนุมัติ{r.mode}ค่าปรับ {r.student_id} {code} {r.student}")
-    letter = safe_stem(f"อนุมัติ{r.mode}ค่าปรับ {r.student_id} {code} {file_name(r.student)}")
-    return memo, letter
+    """(บันทึก, หนังสือแจ้งผล) — เจ้าของกำหนด 29 ธ.ค. 2569 (ลดหย่อนก็รูปเดียวกัน):
+    "บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน"
+    "อนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน" """
+    tail = f"{r.student_id} {r.program_code.replace('/', '-')} {file_name(r.student)}"
+    return safe_stem(f"บันทึกขออนุมัติ{r.mode}ค่าปรับ {tail}"), safe_stem(f"อนุมัติ{r.mode}ค่าปรับ {tail}")

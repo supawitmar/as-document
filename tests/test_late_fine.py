@@ -74,6 +74,10 @@ class Check(unittest.TestCase):
     def test_prefix_warning(self):
         _, warnings = form.check({**VALUES, "student": "สมหญิง รักเรียน"})
         self.assertTrue(any("คำนำหน้า" in w for w in warnings))
+        for typed in ("น.ส.สมหญิง รักเรียน", "น.ส. สมหญิง รักเรียน", "นางสาว สมหญิง รักเรียน",
+                      "นายสมชาย ใจดี", "นางสมหญิง รักเรียน"):                       # "น.ส." ก็คือมีคำนำหน้า
+            _, warnings = form.check({**VALUES, "student": typed})
+            self.assertFalse(any("คำนำหน้า" in w for w in warnings), typed)
 
     def test_today_default(self):
         self.assertEqual(form.defaults(dt.date(2026, 11, 3))["memo_date"], "2026-11-03")
@@ -83,10 +87,10 @@ class Check(unittest.TestCase):
         r = DOCTYPE.check_form(VALUES)
         self.assertTrue(r["ok"])
         self.assertEqual([o["name"] for o in r["outputs_preview"]],                   # บันทึกข้อความมาก่อน
-                         ["บันทึกขออนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน",
+                         ["บันทึกขออนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน",
                           "อนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน"])
         self.assertEqual([o["name"] for o in DOCTYPE.check_form(WAIVE)["outputs_preview"]],
-                         ["บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน",
+                         ["บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน",
                           "อนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน"])
         self.assertFalse(DOCTYPE.check_form({})["ok"])
 
@@ -126,6 +130,20 @@ class Text(unittest.TestCase):
     def test_subject_of_program_letter(self):
         for s in ("เรื่อง ขอยกเว้นค่าปรับ", "ขอยกเว้นค่าปรับของ", "ขอยกเว้นค่าปรับของ นางสาวสมหญิง รักเรียน"):
             self.assertEqual(make_request({**VALUES, "prog_subject": s}).prog_subject, "ขอยกเว้นค่าปรับ", s)
+
+    def test_subject_of_mixed_prefix(self):
+        """ช่องเรื่องกับช่องชื่อพิมพ์ "น.ส." / "นางสาว" ต่างกัน ก็ยังตัด "ของ <ชื่อ>" ได้ — ไม่ได้ชื่อซ้ำสองครั้ง"""
+        forms = ("น.ส.สมหญิง รักเรียน", "น.ส. สมหญิง รักเรียน", "นางสาวสมหญิง รักเรียน", "นางสาว สมหญิง รักเรียน")
+        for in_subject in forms:
+            for in_field in forms:
+                r = make_request({**VALUES, "student": in_field, "prog_subject": f"ขอยกเว้นค่าปรับของ{in_subject}"})
+                self.assertEqual(r.prog_subject, "ขอยกเว้นค่าปรับ", (in_subject, in_field))
+                self.assertEqual(r.student_line.count("รักเรียน"), 1)
+        for name in ("นายสมชาย ใจดี", "สมชาย ใจดี"):
+            r = make_request({**VALUES, "student": name, "prog_subject": f"ขอยกเว้นค่าปรับของ {name}"})
+            self.assertEqual(r.prog_subject, "ขอยกเว้นค่าปรับ", name)
+        r = make_request({**VALUES, "student": "", "prog_subject": "ขอยกเว้นค่าปรับของ"})
+        self.assertEqual(r.prog_subject, "ขอยกเว้นค่าปรับ")
 
     def test_memo(self):
         self.assertEqual(self.r.subject_memo, "เสนอพิจารณาขออนุมัติขอลดหย่อนค่าปรับการส่งรูปเล่มอิเล็กทรอนิกส์ล่าช้า")
@@ -172,25 +190,32 @@ class Text(unittest.TestCase):
             self.assertNotIn("/", s)
         self.assertEqual(kinds(r), ("บันทึกข้อความขออนุมัติลดหย่อนค่าปรับ", "หนังสือแจ้งผลลดหย่อนค่าปรับ"))
 
-    def test_letter_stem_prefix(self):
-        """ชื่อไฟล์หนังสือแจ้งผล: นางสาว / น.ส. -> "น.ส. " (เจ้าของกำหนด 29 ธ.ค. 2569) · บันทึกและเนื้อหนังสือคงตามที่กรอก"""
-        cases = {"นางสาวสมหญิง รักเรียน": "น.ส. สมหญิง รักเรียน",
-                 "น.ส.สมหญิง รักเรียน": "น.ส. สมหญิง รักเรียน",
-                 "น.ส. สมหญิง รักเรียน": "น.ส. สมหญิง รักเรียน",
-                 "นายสมชาย ใจดี": "นายสมชาย ใจดี",
-                 "นางสมหญิง รักเรียน": "นางสมหญิง รักเรียน",
-                 "Miss Somying Rakrian": "Miss Somying Rakrian",
-                 "สมหญิง รักเรียน": "สมหญิง รักเรียน"}
+    def test_stem_and_body_prefix(self):
+        """เจ้าของกำหนด 29 ธ.ค. 2569: ชื่อไฟล์ทั้งสองใช้ "น.ส. " · เนื้อเอกสารทั้งสองเป็น "นางสาว…"
+        นาย / นาง / คำนำหน้าอื่น / ไม่มีคำนำหน้า คงเดิม"""
+        cases = {   # พิมพ์ -> (ในเนื้อเอกสาร, ในชื่อไฟล์)
+            "นางสาวสมหญิง รักเรียน": ("นางสาวสมหญิง รักเรียน", "น.ส. สมหญิง รักเรียน"),
+            "นางสาว สมหญิง รักเรียน": ("นางสาวสมหญิง รักเรียน", "น.ส. สมหญิง รักเรียน"),
+            "น.ส.สมหญิง รักเรียน": ("นางสาวสมหญิง รักเรียน", "น.ส. สมหญิง รักเรียน"),
+            "น.ส. สมหญิง รักเรียน": ("นางสาวสมหญิง รักเรียน", "น.ส. สมหญิง รักเรียน"),
+            "นายสมชาย ใจดี": ("นายสมชาย ใจดี", "นายสมชาย ใจดี"),
+            "นางสมหญิง รักเรียน": ("นางสมหญิง รักเรียน", "นางสมหญิง รักเรียน"),
+            "Miss Somying Rakrian": ("Miss Somying Rakrian", "Miss Somying Rakrian"),
+            "สมหญิง รักเรียน": ("สมหญิง รักเรียน", "สมหญิง รักเรียน")}
         for mode in (VALUES, WAIVE):
-            for typed, want in cases.items():
+            for typed, (body, stem) in cases.items():
                 r = make_request({**mode, "student": typed})
-                memo, letter = output_stems(r)
-                self.assertEqual(letter, f"อนุมัติ{r.mode}ค่าปรับ 6512345 EGCH-M {want}")
-                self.assertEqual(memo, f"บันทึกขออนุมัติ{r.mode}ค่าปรับ 6512345 EGCH-M {r.student}")
-        r = make_request(VALUES)
-        self.assertEqual(output_stems(r)[1], "อนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน")
-        self.assertIn("นางสาวสมหญิง รักเรียน", r.student_line)                       # เนื้อหนังสือยังเป็น "นางสาว"
-        self.assertNotIn("น.ส.", " ".join([*r.body_memo(), *r.body_letter()]))
+                self.assertEqual(output_stems(r), (f"บันทึกขออนุมัติ{r.mode}ค่าปรับ 6512345 EGCH-M {stem}",
+                                                   f"อนุมัติ{r.mode}ค่าปรับ 6512345 EGCH-M {stem}"), typed)
+                self.assertEqual(r.student, body, typed)
+                text = " ".join([*r.body_memo(), *r.body_letter()])
+                self.assertEqual(text.count(f"{body} รหัสประจำตัว"), 2, typed)       # บันทึก + หนังสือแจ้งผล
+                self.assertNotIn("น.ส.", text)
+        office, signers = load_data()
+        r = make_request({**VALUES, "student": "น.ส.สมหญิง รักเรียน"})
+        for html in (layout.build_memo(r, office, signers, "logo.jpg"), layout.build_letter(r, office, signers["letter"])):
+            self.assertIn("นางสาวสมหญิง", html)
+            self.assertNotIn("น.ส.", html)
 
 
 class Html(unittest.TestCase):
