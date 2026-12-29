@@ -26,6 +26,7 @@ from pathlib import Path
 from urllib.parse import parse_qs, quote, urlparse
 
 from core import ASSETS, BASE, registry, render, update, wordbreak
+from core.bundle import Bundle
 from core.doctype import Job
 from core.outputs import Batch
 from core.store import read_json, write_json
@@ -53,6 +54,7 @@ allowed = set()     # ไฟล์/โฟลเดอร์ที่อนุญ
 dialog_lock = threading.Lock()
 preview_lock = threading.Lock()
 preview_files = {}  # รหัสลิงก์ -> (รหัสรายการ, ไฟล์ PDF ตัวอย่าง)
+bundles = {}        # รหัสรอบ -> Bundle: โฟลเดอร์และ ZIP ของแท็บหลายฉบับ (core/bundle.py)
 preview_cache = {}  # รหัสรายการ -> {"sig", "dir", "result"}: ผลจากปุ่มดูตัวอย่าง (มีทั้ง .docx และ .pdf) ใช้ซ้ำตอนบันทึก
 last_ping = [0.0]
 restart = threading.Event()   # อัปเดตแล้ว: เปิดโปรแกรมใหม่ แล้วปิดตัวนี้
@@ -276,8 +278,61 @@ def pack(r: dict) -> dict:
             "docx": next((f for o in outputs for f in (o["docx"], o["pdf"]) if f), "")}
 
 
-def convert(doctype: str, ids: list, settings: dict, extra: dict = None, companions=(), groups=None) -> dict:
-    """groups: [{"ids", "options", "companions"}] = กดครั้งเดียวแต่แต่ละกลุ่มใช้ตัวเลือกของตัวเอง (แท็บหลายฉบับ)"""
+def batch_of(doctype: str) -> dict:
+    return next((s["batch"] for s in registry.get(doctype).ui.get("slots", []) if s.get("batch")), {})
+
+
+def bundle_rows(doctype: str, data: dict) -> list:
+    """รายการบนหน้าจอของแท็บหลายฉบับ [{"key", "ids"}] — ตรวจจำนวนไม่ให้เกินที่ประเภทเอกสารกำหนด"""
+    rows = [{"key": str(r.get("key")), "ids": list(r.get("ids") or [])} for r in data.get("rows") or [] if r.get("key") in items]
+    top = batch_of(doctype).get("max")
+    if top and len(rows) > top:
+        raise ValueError(f"ทำได้ไม่เกิน {top} รายการต่อรอบ")
+    return rows
+
+
+def row_name(iid: str) -> str:
+    """ชื่อโฟลเดอร์ของรายการ: ชื่อสั้นจาก inspect (folder) หรือ pair หรือชื่อไฟล์ที่จะได้"""
+    info = items[iid].get("info") or {}
+    first = (info.get("outputs_preview") or [""])[0]
+    return info.get("folder") or info.get("pair") or (first.get("name") if isinstance(first, dict) else first) or items[iid]["path"].stem
+
+
+def pack_bundle(rid: str, rows: list) -> dict:
+    out = {"id": rid, **bundles[rid].pack(rows)}
+    allowed.update(Path(p) for p in (out["dir"], out["zip"]) if p)
+    return out
+
+
+def convert_bundle(doctype: str, data: dict, settings: dict) -> dict:
+    """แท็บหลายฉบับ: แปลงลงโฟลเดอร์ของแต่ละรายการในโฟลเดอร์ของรอบ แล้วทำ ZIP — รอบเดิมใช้โฟลเดอร์เดิมจนกว่าจะเปลี่ยนที่บันทึก"""
+    req = data["bundle"]
+    rows, ids = bundle_rows(doctype, req), [i for g in data["groups"] for i in g["ids"] if i in items]
+    chosen = Path(settings["outdir"]) if settings.get("dest") == "folder" and settings.get("outdir") else None
+    lead = next((items[r["key"]] for r in rows), None)
+    if not lead:
+        raise ValueError("ไม่พบไฟล์ในรายการ")
+    base = chosen or (lead["path"].parent if lead["origin"] == "path" else DOWNLOADS)
+    rid = req.get("id")
+    if rid not in bundles or bundles[rid].chosen != chosen or not bundles[rid].dir.exists():
+        rid = uuid.uuid4().hex[:10]
+        try:
+            bundles[rid] = Bundle(base, batch_of(doctype).get("folder") or registry.get(doctype).name, chosen)
+        except OSError as e:
+            raise ValueError(f"สร้างโฟลเดอร์ใน “{base}” ไม่ได้ — ตรวจว่าโฟลเดอร์ยังอยู่และเขียนได้ ({e.strerror or e})")
+    b = bundles[rid]
+    dest = {i: b.folder(r["key"], row_name(r["key"])) for r in rows for i in r["ids"]}
+    try:
+        results = convert(doctype, ids, settings, data.get("extra") or {}, groups=data["groups"], dest=dest, bundle=b, keep=set(dest))
+    finally:
+        packed = pack_bundle(rid, rows)
+    return {"results": results, "bundle": packed}
+
+
+def convert(doctype: str, ids: list, settings: dict, extra: dict = None, companions=(), groups=None,
+            dest: dict = None, bundle: Bundle = None, keep=()) -> dict:
+    """groups: [{"ids", "options", "companions"}] = กดครั้งเดียวแต่แต่ละกลุ่มใช้ตัวเลือกของตัวเอง (แท็บหลายฉบับ)
+    dest: โฟลเดอร์ปลายทางของแต่ละไฟล์ · bundle/keep: จดไฟล์ของรอบ และเก็บกวาดไฟล์ของต้นฉบับที่ไม่อยู่ใน keep (ดู convert_bundle)"""
     groups = groups or [{"ids": ids, "companions": companions}]
     ids = [i for g in groups for i in g["ids"]]
     dt = registry.get(doctype)
@@ -287,7 +342,7 @@ def convert(doctype: str, ids: list, settings: dict, extra: dict = None, compani
     # ต้นฉบับของแต่ละรายการ (ไฟล์ที่ลากมาวางได้ path ใหม่ทุกครั้ง จึงใช้ชื่อไฟล์)
     local = {j.id: items[j.id]["origin"] == "path" for j in jobs}
     src = {j.id: j.path if local[j.id] else j.path.name for j in jobs}
-    dest = {j.id: chosen or (j.path.parent if local[j.id] else DOWNLOADS) for j in jobs}
+    dest = {j.id: (dest or {}).get(j.id) or chosen or (j.path.parent if local[j.id] else DOWNLOADS) for j in jobs}
     fmt, extra = settings.get("format"), extra or {}
     results = {}
     batch = Batch(j.path for j in jobs)             # ชื่อไฟล์ซ้ำกันข้ามกลุ่มก็ไม่ทับกัน
@@ -312,6 +367,11 @@ def convert(doctype: str, ids: list, settings: dict, extra: dict = None, compani
             render.plan.update(done=0, total=sum(j not in (g.get("companions") or []) for g in groups for j in g["ids"]))
         for g in groups:
             run(g)
+        if bundle:
+            for i in {*ids, *(k for k in bundle.files if k not in keep and k in items)}:      # เอาออกจากหน้าจอแล้ว = ไม่ลบไฟล์ที่สร้างไว้
+                r = results.get(i) if i in keep else None
+                bundle.replace(i, [Path(o[e]) for o in (r or {}).get("outputs", []) for e in ("docx", "pdf", "doc") if o.get(e)],
+                               batch.untouched)
     finally:
         render.plan.update(done=0, total=0)
         batch.close()
@@ -765,8 +825,16 @@ class Handler(BaseHTTPRequestHandler):
             for dt_id, o in (patch.get("options") or {}).items():
                 s["options"][dt_id] = {**s["options"].get(dt_id, {}), **o}
             with job():
+                if data.get("bundle") and data.get("groups"):
+                    return convert_bundle(doctype, data, s)
                 return {"results": convert(doctype, data.get("ids", []), s, data.get("extra") or {},
                                            data.get("companions") or [], data.get("groups"))}
+        if path == "/api/bundle":              # ปุ่ม "เปิดไฟล์ ZIP": ทำ ZIP ใหม่จากไฟล์ล่าสุด (รวมที่แก้ใน Word แล้ว) แล้วเปิดโฟลเดอร์
+            rid = data.get("id")
+            if rid not in bundles or not bundles[rid].dir.exists():
+                raise ValueError("ไม่พบโฟลเดอร์ของรอบนี้ — อาจถูกย้ายหรือลบไปแล้ว")
+            with job():
+                return pack_bundle(rid, bundle_rows(doctype, data))
         if path == "/api/form/check":
             return form_check(doctype, data.get("values") or {})
         if path == "/api/form/review":

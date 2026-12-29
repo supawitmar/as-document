@@ -91,6 +91,11 @@ class Batch:
             }[first])
         return new
 
+    def untouched(self, f: Path) -> bool:
+        """ไฟล์ที่โปรแกรมสร้างและยังไม่มีใครแก้"""
+        sha = (self.ledger.get(_key(f)) or [""])[0]
+        return bool(sha) and Path(f).exists() and _sha(f) == sha
+
     def close(self):
         """จดลายนิ้วมือไฟล์ที่สร้างรอบนี้ (จดไม่ได้ไม่ทำให้งานล้ม)"""
         try:

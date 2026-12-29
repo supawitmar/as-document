@@ -348,6 +348,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
 .battach.has { border-style: solid; color: var(--text); } .battach .n { flex: 1; min-width: 140px; overflow-wrap: anywhere; } .battach svg { flex: none; }
 .bfile { display: flex; flex-wrap: wrap; align-items: center; gap: 6px 10px; margin-top: 8px; font-size: 13.5px; } .bfile .t { flex: 1; min-width: 190px; } .bfile .t b { font-weight: 600; } .bfile .t span { display: block; font-size: 12.5px; color: var(--muted); overflow-wrap: anywhere; }
 .bfile.off .t { color: var(--muted); } .bfile .actions { display: flex; gap: 6px; flex-wrap: wrap; }
+.note.skipped:not([hidden]) { margin: 0 20px 16px; display: flex; flex-wrap: nowrap; gap: 7px; align-items: flex-start; } .note.skipped svg { flex: none; margin-top: 4px; } .note.skipped span { min-width: 0; overflow-wrap: anywhere; }
 .brow .note { margin-top: 8px; display: flex; flex-wrap: nowrap; gap: 7px; align-items: flex-start; } .brow .note > svg { flex: none; margin-top: 4px; } .brow .note > span { flex: 1; min-width: 0; } .brow .note select { width: auto; max-width: 100%; margin-left: 6px; padding: 4px 8px; border-radius: 8px; border: 1px solid var(--line); background: var(--card); color: var(--text); }
 @media (max-width: 640px) { .bh { flex-wrap: wrap; } .bh .lang { margin-left: 34px; order: 3; } .bh .status { margin-left: 0; order: 4; } .bh b { flex: 1; } .brow > :not(.bh) { margin-left: 0; } }
 @keyframes in { from { opacity: 0; transform: translateY(4px); } }
@@ -565,7 +566,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
         <div class="progress" id="progress"><i></i></div>
         <div class="hint" id="hint" role="status">ใช้ Microsoft Word ในเครื่องแปลงไฟล์</div>
         <button class="btn btn-outline wide" id="cancelBtn" hidden><span data-icon="x"></span>ยกเลิก</button>
-        <button class="btn btn-outline wide" id="folderBtn" hidden><span data-icon="folder"></span>เปิดโฟลเดอร์ผลลัพธ์</button>
+        <button class="btn btn-outline wide" id="folderBtn" hidden><span data-icon="folder"></span><span id="folderLabel">เปิดโฟลเดอร์ผลลัพธ์</span></button>
         <button class="btn btn-outline wide" id="clearBtn" hidden><span data-icon="refresh"></span>เริ่มชุดใหม่</button>
       </section>
 
@@ -620,7 +621,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
 // หน้าจอ hub: ไม่มีอะไรผูกกับเอกสารประเภทใด — ทุกอย่างมาจาก manifest ของประเภทเอกสาร (core/doctype.py)
 const TOKEN = "{{TOKEN}}";
 const $ = (id) => document.getElementById(id);
-const state = { items: [], settings: {}, doctypes: [], busy: false, lastOutput: "", downloadsNew: {}, forms: {} };
+const state = { items: [], settings: {}, doctypes: [], busy: false, lastOutput: "", downloadsNew: {}, forms: {}, bundle: null, skipped: null };
 
 // ---------- ชุดไอคอนเดียวทั้งหน้า (เส้น 2px มุมมน) — ประเภทเอกสารเลือกใช้ด้วยชื่อ ----------
 const P = {
@@ -766,6 +767,7 @@ function renderWorkspace() {
         <div class="zt"><b>${esc(s.zone_title || "ลากไฟล์มาวางที่นี่")}</b><span>${esc(s.zone_desc || (s.accept || []).join(" "))}${s.max_mb || d.max_mb ? ` · ขนาดไม่เกิน ${s.max_mb || d.max_mb} MB` : ""}</span></div>
         ${s.pick ? `<button class="btn btn-outline" data-pick="${esc(s.id)}">${icon("plus", 17)}${esc(s.pick_label || "เลือกไฟล์")}</button>` : ""}
       </div>
+      <div class="note skipped" data-skipped="${esc(s.id)}" role="status" hidden></div>
       <div class="files" data-files="${esc(s.id)}" hidden></div>
     </section>`).join("");
   if (d.form) renderFormState();
@@ -781,6 +783,8 @@ function addItems(list, at, open) {
   let added = 0;
   const turnOn = {};
   const offSlots = new Set(), addedSlots = new Set();
+  const before = new Set(state.items), gone = [], skipped = [], bad = [];
+  let fresh = false;
   for (const it of list) {
     if (state.items.some((x) => x.id === it.id)) continue;
     const d = state.doctypes.find((x) => x.id === it.doctype) || dt();
@@ -790,13 +794,32 @@ function addItems(list, at, open) {
     const s = bs && accepts(bs, it.name) ? bs.id : own && slotVisible(own) && accepts(own, it.name) && !(at && (def(at) || {}).companion && accepts(def(at), it.name)) ? own.id
       : at && accepts(def(at), it.name) ? at
       : def(it.slot) ? it.slot : (d.slots.find((x) => accepts(x, it.name)) || d.slots[0] || {}).id;
+    const g = def(s), held = g && g.max_files === 1 ? state.items.filter((x) => x.doctype === d.id && x.at === s) : [];
+    if (!it.ok && held.some((x) => x.ok)) { bad.push(it); continue; }      // ไฟล์ใช้ไม่ได้ ไม่แทนไฟล์ที่ดี
+    if (held.some((x) => x.ok && !before.has(x))) { skipped.push(it); continue; }      // วางพร้อมกันหลายไฟล์ในช่องที่รับไฟล์เดียว
+    if (held.some((x) => x.st === "done")) {      // ฉบับก่อนสร้างเสร็จแล้ว = เริ่มฉบับใหม่ทั้งแท็บ (ไฟล์ที่วางรอบนี้คงไว้)
+      gone.push(...state.items.filter((x) => before.has(x) && x.doctype === d.id && slotVisible(def(x.at) || {})));
+      fresh = true;
+    } else gone.push(...held);
+    state.items = state.items.filter((x) => !gone.includes(x));
     addedSlots.add(s);
-    const g = def(s);
     if (open && it.ok && g && g.gate && !slotOn(g) && (!g.companion || at === s)) turnOn[g.gate] = g;
     const values = Object.fromEntries((it.fields || []).map((f) => [f.key, f.value || ""]));
     state.items.push({ ...it, values, at: s, st: it.ok ? "ready" : "error", result: null, fresh: true });
     added++;
   }
+  const bat = batchSlot(), top = bat && bat.batch.max;
+  for (let rows; top && (rows = batchRows().filter((r) => r.lead.ok)).length > top;) {      // เกินจำนวนต่อรอบ: ไม่รับรายการท้ายที่เพิ่งวาง
+    const r = rows.reverse().find((x) => !before.has(x.lead)), out = r && [r.main, r.partner].filter((x) => x && !before.has(x));
+    if (!r) break;
+    skipped.push(...out);
+    added -= out.length;
+    state.items = state.items.filter((x) => !out.includes(x));
+  }
+  if (added || skipped.length) state.skipped = skipped.length ? { mode: mode(), names: skipped.map((x) => x.name), top: top || 0 } : null;
+  const drop = [...gone, ...skipped, ...bad].map((x) => x.id);
+  if (drop.length) api("/api/remove", { ids: drop }).catch(() => {});
+  if (fresh) state.lastOutput = "";
   // ไฟล์ที่เพิ่มไม่อยู่ในแท็บที่เปิด -> สลับไปแท็บของไฟล์นั้น
   const slots = [...addedSlots].map(slotDef).filter(Boolean);
   if (slots.length && !slots.some(slotVisible) && slots[0].mode) saveOptions({ mode: slots[0].mode });
@@ -805,7 +828,11 @@ function addItems(list, at, open) {
   slots.filter((s) => slotVisible(s) && !slotOn(s)).forEach((s) => offSlots.add(s));
   render();
   const off = [...offSlots][0];
-  if (on.length) toast(`เพิ่ม ${added} ไฟล์ · ติ๊ก “${on.map((g) => (g.toggle || {}).label || g.title).join("” และ “")}” ให้แล้ว`, "info");
+  if (skipped.length) toast(top ? `ทำได้ไม่เกิน ${top} รายการต่อรอบ — ไม่ได้เพิ่ม ${skipped.length} ไฟล์` : `แท็บนี้ทำได้ครั้งละ 1 ฉบับ — ไม่ได้เพิ่ม ${skipped.length} ไฟล์`, "alert");
+  else if (bad.length) toast(`${bad[0].name}: ${bad[0].reason || "ใช้ไฟล์นี้ไม่ได้"}`, "alert");
+  else if (fresh) toast("เริ่มฉบับใหม่แล้ว — ช่องติ๊กยังเหมือนฉบับก่อน ตรวจอีกครั้ง", "info");
+  else if (gone.length) toast(`ใช้ ${added} ไฟล์ใหม่แทน ${gone.map((x) => x.name).join(", ")}`, "info");
+  else if (on.length) toast(`เพิ่ม ${added} ไฟล์ · ติ๊ก “${on.map((g) => (g.toggle || {}).label || g.title).join("” และ “")}” ให้แล้ว`, "info");
   else if (off) toast(`มี${off.title} — ติ๊ก “${off.toggle ? off.toggle.label : off.gate}” เพื่อแปลงด้วย`, "info");
   else if (added) toast(`เพิ่ม ${added} ไฟล์`);
   else if (list.length) toast("ไฟล์อยู่ในรายการแล้ว", "alert");
@@ -837,17 +864,21 @@ const rowOpts = (r) => { const b = batchSlot().batch; return { [b.partner_option
 const rowFiles = (r) => [r.main, rowWant(r) && r.partner].filter((x) => x && x.ok);
 const rowWait = (r) => r.lead.ok && !!r.lead.attachOn && !r.lead.attach;      // ติ๊กใช้เอกสารแนบ แต่ยังไม่มีไฟล์
 const rowComps = (r) => (r.lead.attachOn && r.lead.attach ? [r.lead.attach] : []);
-const rowSig = (r) => JSON.stringify([rowOpts(r), rowComps(r).map((x) => x.id)]);
+const groupSig = (r) => JSON.stringify([rowOpts(r), rowComps(r).map((x) => x.id)]);
+// สิ่งที่ถ้าเปลี่ยนแล้วต้องสร้างใหม่: ตัวเลือก/ไฟล์แนบ, รายการที่สังกัด (= โฟลเดอร์), ที่บันทึก
+const rowSig = (r) => JSON.stringify([groupSig(r), r.lead.id, state.settings.dest === "folder" ? state.settings.outdir : ""]);
+const bundleRows = (use = () => true) => batchRows().filter((r) => r.lead.ok).map((r) => ({ key: r.lead.id, ids: rowFiles(r).filter(use).map((x) => x.id) }));
+const batchFull = () => { const top = batchSlot().batch.max; return !!top && batchRows().filter((r) => r.lead.ok).length >= top; };
 const batchTodo = () => batchRows().filter((r) => !rowWait(r)).flatMap((r) => rowFiles(r).filter((x) => x.st === "ready"));
 // ตัวเลือกที่เหมือนกันรวมเป็นกลุ่มเดียว (เปิด Word ครั้งเดียวต่อกลุ่ม)
 function batchGroups(todo) {
   const groups = new Map();
   for (const r of batchRows()) {
-    const ids = rowFiles(r).filter((x) => todo.includes(x)).map((x) => x.id), sig = rowSig(r), comps = rowComps(r).map((x) => x.id);
+    const ids = rowFiles(r).filter((x) => todo.includes(x)).map((x) => x.id), sig = groupSig(r), comps = rowComps(r).map((x) => x.id);
     if (!ids.length) continue;
     if (!groups.has(sig)) groups.set(sig, { ids: [...comps], companions: comps, options: rowOpts(r) });
     groups.get(sig).ids.push(...ids);
-    rowFiles(r).forEach((x) => { if (todo.includes(x)) x.sig = sig; });
+    rowFiles(r).forEach((x) => { if (todo.includes(x)) x.sig = rowSig(r); });
   }
   return [...groups.values()];
 }
@@ -887,7 +918,7 @@ function batchRowHtml(r, i, rows) {
     html += note(`${r.many ? `มีหนังสือของอาจารย์และวิชานี้มากกว่า 1 ฉบับ จึงไม่จับคู่ให้` : `ยังไม่พบ${esc(b.main_label)}ที่ชื่ออาจารย์และวิชาตรงกัน`}${free.length ? ` — ถ้าเป็นคู่กับรายการอื่น เลือกที่นี่ <select data-bpair="${it.id}" aria-label="จับคู่กับรายการ"${locked}><option value="">— เลือกรายการ —</option>${free.map((x) => `<option value="${x.main.id}">รายการที่ ${rows.indexOf(x) + 1} ${esc(x.main.subtitle || "")} (${esc(x.main.name)})</option>`).join("")}</select>` : " — วางเพิ่มได้"}`);
   }
   const twin = r.main && it.pair ? rows.findIndex((x) => x.main && x !== r && x.main.pair === it.pair && x.main.slot === it.slot) : -1;
-  if (twin >= 0) html += note(`อาจารย์และวิชาเดียวกับรายการที่ ${twin + 1} — ตรวจว่าไม่ได้วางไฟล์ซ้ำ ถ้าสร้างทั้งคู่ ฉบับหลังจะมีเลขต่อท้ายชื่อไฟล์`);
+  if (twin >= 0) html += note(`อาจารย์และวิชาเดียวกับรายการที่ ${twin + 1} — ตรวจว่าไม่ได้วางไฟล์ซ้ำ ถ้าสร้างทั้งคู่ โฟลเดอร์ของรายการหลังจะมีเลขต่อท้าย`);
   if (rowComps(r).length && fmt() === "docx") html += note(`${esc(b.attach_label)}ต่อท้ายเฉพาะไฟล์ PDF — เลือกรูปแบบ PDF หรือ Word + PDF ที่แผงตัวเลือก`);
   return `<div class="brow" data-brow="${it.id}">${html}</div>`;
 }
@@ -900,6 +931,7 @@ const batchIds = (x) => [x.id, ...(x.attach ? [x.attach.id] : [])];
 function removeItems(list) {
   const ids = list.flatMap(batchIds);
   state.items = state.items.filter((x) => !list.includes(x));
+  if (batchSlot() && !inTab().length) state.bundle = null;      // เอาออกหมดแล้ว = รอบใหม่ได้โฟลเดอร์ใหม่
   render();
   return api("/api/remove", { ids });
 }
@@ -1469,7 +1501,13 @@ function clearForm() {
 
 function render() {
   for (const s of dt().slots) {
-    const list = mine().filter((x) => x.at === s.id);
+    const list = mine().filter((x) => x.at === s.id), skip = document.querySelector(`[data-skipped="${CSS.escape(s.id)}"]`);
+    if (skip) {
+      const k = state.skipped, first = dt().slots.find(slotVisible), multi = dt().slots.find((x) => x.batch);
+      skip.hidden = !k || k.mode !== mode() || s !== first;
+      skip.innerHTML = skip.hidden ? "" : `${icon("alert", 14)}<span>${k.top ? `ครบ ${k.top} รายการแล้ว` : "แท็บนี้ทำได้ครั้งละ 1 ฉบับ"} ไม่ได้เพิ่ม ${k.names.length} ไฟล์: ${esc(k.names.join(", "))}${
+        k.top ? " — สร้างรอบนี้ให้เสร็จ กด “เริ่มชุดใหม่” แล้ววางไฟล์เหล่านี้" : multi ? ` <button data-gomode="${esc(multi.mode)}">ไปแท็บ${esc((dt().modes.find((m) => m.id === multi.mode) || {}).label)}</button>` : ""}</span>`;
+    }
     const box = document.querySelector(`[data-files="${CSS.escape(s.id)}"]`);
     if (!box) continue;
     box.hidden = !list.length;
@@ -1557,11 +1595,14 @@ function renderPanel() {
   const th = todoNow.filter((x) => x.lang === "th").length, en = todoNow.filter((x) => x.lang === "en").length;
   const langs = [th && `ไทย ${th}`, en && `อังกฤษ ${en}`].filter(Boolean).join(" · ");
   const bLine = (ic, label, value, on) => `<div class="${on ? "" : "dim"}"><span class="dot${cls(bat.color)}">${icon(ic, 15)}</span>${esc(label)}<b>${esc(value)}</b></div>`;
-  $("sum").innerHTML = (!bat ? summaryRows() : bLine("users", "รายการ", String(bRows.length), bRows.length)
+  $("sum").innerHTML = (!bat ? summaryRows() : bLine("users", "รายการ", bat.batch.max ? `${bRows.length} จาก ${bat.batch.max}` : String(bRows.length), bRows.length)
       + bLine("approve", bat.batch.partner_label, `${bRows.filter((r) => r.partner && rowWant(r)).length} ฉบับ`, bRows.some((r) => r.partner && rowWant(r)))
       + bLine("calendar", bat.batch.attach_label + "แนบ", `${bRows.filter((r) => rowComps(r).length).length} รายการ`, bRows.some((r) => rowComps(r).length))
-      + (waiting ? `<button class="fix" data-show-wait>${icon("alert", 17)}ยังไม่ได้แนบ${esc(bat.batch.attach_label)} ${waiting} รายการ<u>ไปที่รายการ</u></button>` : ""))
+      + (waiting ? `<button class="fix" data-show-wait>${icon("alert", 17)}ยังไม่ได้แนบ${esc(bat.batch.attach_label)} ${waiting} รายการ<u>ไปที่รายการ</u></button>` : "")
+      + (state.bundle && state.bundle.zip ? bLine("folder", "ไฟล์ ZIP", todoNow.length ? "ยังไม่รวมที่แก้" : bRows.length !== state.bundle.rows ? "ทำใหม่เมื่อกดเปิด" : `${state.bundle.rows} โฟลเดอร์ · ${state.bundle.files} ไฟล์`, !todoNow.length) : ""))
     + (langs ? `<div><span class="dot plain">${icon("info", 15)}</span>ภาษาหนังสือ<b>${esc(langs)}</b></div>` : "");
+  const who = new Set(bat ? [] : todoNow.filter((x) => (slotDef(x.at) || {}).max_files === 1 && x.pair).map((x) => x.pair));
+  if (who.size > 1) $("sum").innerHTML += `<div class="note" style="flex-wrap:nowrap;color:var(--warn);width:100%">${icon("alert", 14)}<span>ไฟล์ที่วางไว้เป็นคนละอาจารย์หรือคนละวิชากัน — ตรวจก่อนสร้าง</span></div>`;
   const total = todoNow.length;
   $("runBtn").disabled = state.busy || !total;
   $("runLabel").textContent = state.busy ? "กำลังแปลง…" : total ? `ปรับเอกสาร ${total} ไฟล์` : "ปรับเอกสาร";
@@ -1577,7 +1618,8 @@ function renderPanel() {
   }
   $("progress").classList.toggle("on", state.busy);
   $("cancelBtn").hidden = !state.busy;
-  $("folderBtn").hidden = !state.lastOutput;
+  $("folderBtn").hidden = bat ? !state.bundle : !state.lastOutput;
+  $("folderLabel").textContent = bat ? "เปิดไฟล์ ZIP" : "เปิดโฟลเดอร์ผลลัพธ์";
   $("clearBtn").hidden = (!inTab().length && !(d.form && formState(d).result)) || state.busy;
   const n = state.downloadsNew[d.id] || 0;
   $("dlCount").textContent = n;
@@ -1644,6 +1686,7 @@ function switchDoctype(id) {
   if (id === dt().id || state.busy) return;
   state.settings.doctype = id;
   state.lastOutput = "";
+  state.skipped = null;
   renderWorkspace();
   if (dt().form && !formState().check) checkForm();
   saveSettings({ doctype: id });
@@ -1707,7 +1750,8 @@ $("cancelBtn").onclick = () => {
 };
 $("clearBtn").onclick = () => {
   if (dt().form && !mine().length) return clearForm();
-  state.lastOutput = "";
+  if (batchSlot()) state.bundle = null; else state.lastOutput = "";
+  state.skipped = null;
   removeItems(inTab()).catch(() => {});
 };
 $("docChecks").addEventListener("change", (e) => {
@@ -1736,7 +1780,18 @@ $("sum").addEventListener("click", (e) => { if (e.target.closest("[data-show-wai
   const go = e.target.closest("[data-goto]"); if (go) return gotoSection(Number(go.dataset.goto));
   if (e.target.closest("[data-show-look]")) document.querySelector(".ftr:not([hidden]) .rw:not([hidden])")?.parentElement.scrollIntoView({ block: "center" });
   if (e.target.closest("[data-show-errors]")) { formState().tried = true; showFormErrors(); } });
-$("folderBtn").onclick = () => api("/api/reveal", { path: state.lastOutput }).catch((e) => toast(e.message, "alert"));
+$("folderBtn").onclick = async () => {
+  try {
+    let path = state.lastOutput;
+    if (batchSlot()) {      // ทำ ZIP ใหม่จากไฟล์ล่าสุดก่อนเปิด (แก้ใน Word แล้ว หรือเอารายการออกแล้ว)
+      state.bundle = await api("/api/bundle", { doctype: dt().id, id: state.bundle.id, rows: bundleRows((x) => x.st === "done") });
+      renderPanel();
+      if (state.bundle.error) return toast(state.bundle.error, "alert");
+      path = state.bundle.zip || state.bundle.dir;
+    }
+    await api("/api/reveal", { path });
+  } catch (e) { toast(e.message, "alert"); }
+};
 
 const main = document.querySelector("main");
 main.addEventListener("change", (e) => {      // ตัวเลือกของแต่ละรายการในแท็บหลายฉบับ
@@ -1845,7 +1900,9 @@ main.addEventListener("click", async (e) => {
       const r = rowOf(b.dataset.bremove);
       return await removeItems([r.main, r.partner].filter(Boolean));
     }
+    if (b.dataset.gomode) return saveOptions({ mode: b.dataset.gomode });
     if (b.dataset.bunpair) {
+      if (batchFull()) return toast(`ครบ ${batchSlot().batch.max} รายการแล้ว — เอารายการอื่นออกก่อนจึงแยกได้`, "alert");
       state.items.find((x) => x.id === b.dataset.bunpair).pairWith = "";
       return render();
     }
@@ -1868,6 +1925,7 @@ main.addEventListener("click", async (e) => {
     } else if (b.dataset.move) {
       const it = state.items.find((x) => x.id === b.dataset.move);
       const s = slotDef(it.slot);
+      if (s.max_files === 1) removeItems(state.items.filter((x) => x !== it && x.doctype === it.doctype && x.at === s.id)).catch(() => {});
       it.at = s.id;
       if (!slotOn(s)) saveOptions({ [s.gate]: true });
       else render();
@@ -1903,21 +1961,26 @@ async function convertItems(todo, format = fmt()) {
   try {
     const extra = Object.fromEntries(todo.filter((x) => (x.fields || []).length).map((x) => [x.id, x.values]));
     const { dest, outdir } = state.settings;
-    const { results } = await apiSaved("/api/convert", {
-      ...(groups ? { groups } : {}), doctype: dt().id, ids: todo.map((x) => x.id), extra, companions: todo.filter(companion).map((x) => x.id),
+    const { results, bundle } = await apiSaved("/api/convert", {
+      ...(groups ? { groups, bundle: { id: (state.bundle || {}).id, rows: bundleRows((x) => x.st === "done" || todo.includes(x)) } } : {}), doctype: dt().id, ids: todo.map((x) => x.id), extra, companions: todo.filter(companion).map((x) => x.id),
       settings: { format, dest, outdir, options: { [dt().id]: opts() } },
     });
     let ok = 0, bad = 0, stopped = 0, fix = 0;
+    if (bundle && state.bundle && bundle.id !== state.bundle.id) {      // โฟลเดอร์รอบเดิมหายไป: ฉบับที่เสร็จก่อนหน้าต้องสร้างใหม่ให้ครบใน ZIP เดียวกัน
+      inTab().filter((x) => x.st === "done" && !todo.includes(x)).forEach((x) => { x.st = "ready"; x.sig = ""; x.result = null; });
+    }
+    if (bundle) state.bundle = bundle.rows || bundle.error ? bundle : null;
     for (const it of todo) {
       const r = results[it.id];
       if (!r || companion(it)) { it.st = "ready"; continue; }     // ไฟล์แนบใช้ซ้ำกับชุดถัดไปได้
       if (!r.ok && r.error === CANCELLED) { it.st = "ready"; it.result = null; stopped++; continue; }
       it.result = r;
       it.st = r.ok ? "done" : "error";
-      if (r.ok) { ok++; fix += fixCount(r.notes) > 0; state.lastOutput = r.docx; } else bad++;
+      if (r.ok) { ok++; fix += fixCount(r.notes) > 0; if (!bundle) state.lastOutput = r.docx; } else bad++;
     }
     if (stopped) toast(`ยกเลิกแล้ว${ok ? ` · เสร็จก่อนยกเลิก ${ok} ไฟล์` : ""} — กด “ปรับเอกสาร” เพื่อทำต่อ`, "info");
     else toast((bad ? `เสร็จ ${ok} ไฟล์ · ไม่สำเร็จ ${bad} ไฟล์` : `เสร็จเรียบร้อย ${ok} ไฟล์`) + (fix ? ` · ต้องแก้ก่อนส่ง ${fix} ไฟล์` : ""), bad || fix ? "alert" : "check");
+    if (bundle && bundle.error) toast(bundle.error, "alert");
     $("hint").textContent = fix ? `ต้องแก้ก่อนส่ง ${fix} ไฟล์ — ดูแถบ “ต้องแก้” ในรายการ` : ok ? `กดปุ่ม ${FMT_LABEL[format] || "Word"} ในรายการเพื่อเปิดไฟล์` : "ใช้ Microsoft Word ในเครื่องแปลงไฟล์";
   } catch (e) {
     todo.forEach((x) => (x.st = "ready"));
