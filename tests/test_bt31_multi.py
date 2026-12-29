@@ -26,7 +26,7 @@ class Manifest(unittest.TestCase):
     def test_modes(self):
         modes = DOCTYPE.ui["modes"]
         self.assertEqual([m["id"] for m in modes], ["export", "multi"])
-        self.assertEqual(modes[0]["label"], "ทำทีละชุด")
+        self.assertEqual(modes[0]["label"], "ทำทีละฉบับ")
         self.assertEqual([x.get("slot") for x in modes[0]["summary"]], ["invite", "approve", "schedule"])
         self.assertEqual(modes[1], {"id": "multi", "label": "ทำหลายฉบับ", "icon": "users"})
 
@@ -42,6 +42,13 @@ class Manifest(unittest.TestCase):
         for s in slots.values():
             self.assertIn(s["pick"], DOCTYPE.pickers)
         self.assertIn(b["attach_pick"], DOCTYPE.pickers)
+        self.assertEqual((b["max"], b["folder"]), (5, "บฑ.31"))
+        self.assertIn("ไม่เกิน 5 รายการ", slots["multi"]["desc"])
+        self.assertNotIn("max_files", slots["multi"])
+        for sid in ("invite", "approve", "schedule"):        # แท็บทำทีละฉบับ: ช่องละ 1 ไฟล์
+            self.assertEqual(slots[sid]["max_files"], 1, sid)
+        self.assertTrue(slots["invite"]["zone_desc"].startswith("ครั้งละ 1 ฉบับ"))
+        self.assertNotIn("ทุกฉบับ", slots["schedule"]["desc"])
         self.assertEqual(b["partner_effect"], {"lang": "th", "on": "มีประโยคแจ้งผู้บังคับบัญชา",
                                                "off": "ไม่มีประโยคแจ้งผู้บังคับบัญชา"})
         self.assertNotIn("pdf", DOCTYPE.pickers)

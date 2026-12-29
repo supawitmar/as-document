@@ -45,7 +45,7 @@ class Bt31(DocType):
     drop_hint = "รองรับไฟล์ .doc จากระบบ, ไฟล์ Word (.docx) ที่จัดแล้ว และตารางสอน (PDF)"
     ui = {
         "modes": [
-            {"id": "export", "label": "ทำทีละชุด", "icon": "upload",
+            {"id": "export", "label": "ทำทีละฉบับ", "icon": "upload",
              "summary": [{"slot": "invite"}, {"slot": "approve", "off": "ไม่ต้องการ"},
                          {"slot": "schedule", "label": "ตารางสอนแนบ", "off": "ไม่ใช้"}]},
             {"id": "multi", "label": "ทำหลายฉบับ", "icon": "users"},
@@ -55,33 +55,34 @@ class Bt31(DocType):
              "desc": "ไฟล์ Export หนังสือเชิญเป็นอาจารย์พิเศษ — ภาษาไทยหรืออังกฤษ", "icon": "invite", "color": "blue",
              "accept": EXPORT_EXTS, "pick": "export", "pick_label": "เลือกไฟล์",
              "zone_title": "ลากไฟล์ Export มาวางที่นี่",
-             "zone_desc": "วางหนังสือเชิญและหนังสือขออนุมัติพร้อมกันได้ ระบบแยกให้ · "
-                          "ไฟล์ .doc จากระบบ หรือไฟล์ Word ที่จัดแล้วนำไปแก้ (.docx → PDF)"},
+             "zone_desc": "ครั้งละ 1 ฉบับ · วางคู่กับหนังสือขออนุมัติได้ ระบบแยกให้ · "
+                          "ไฟล์ .doc จากระบบ หรือไฟล์ Word ที่จัดแล้วนำไปแก้ (.docx → PDF)", "max_files": 1},
             {"id": "approve", "mode": "export", "num": 2, "title": "หนังสือขออนุมัติ",
              "desc": "ไฟล์ Export หนังสือขออนุมัติอาจารย์พิเศษ — ภาษาไทยหรืออังกฤษ · หนังสือเชิญภาษาไทยคงประโยค "
                      "“ทั้งนี้ได้แจ้งให้ผู้บังคับบัญชาของท่านทราบแล้ว” (ไม่ติ๊ก = ตัดออก)",
              "icon": "approve", "color": "violet",
              "accept": EXPORT_EXTS, "pick": "export", "pick_label": "เลือกไฟล์",
              "zone_title": "ลากไฟล์หนังสือขออนุมัติมาวางที่นี่",
-             "zone_desc": "ไฟล์ .doc จากระบบ หรือไฟล์ Word ที่จัดแล้วนำไปแก้ (.docx → PDF)",
+             "zone_desc": "ไฟล์ .doc จากระบบ หรือไฟล์ Word ที่จัดแล้วนำไปแก้ (.docx → PDF)", "max_files": 1,
              "toggle": {"option": APPROVE_TOGGLE, "label": "ต้องการหนังสือขออนุมัติ"}, "gate": APPROVE_TOGGLE,
              "gate_note": "ไม่ติ๊ก = หนังสือเชิญภาษาไทยตัดประโยคแจ้งผู้บังคับบัญชาออก"},
             # ไม่มี mode = แสดงทุกแท็บ · companion = ไม่แปลงเอง แต่ส่งไปพร้อมหนังสือทุกฉบับ (แปลง/ดูตัวอย่าง)
             {"id": "schedule", "mode": "export", "title": "ตารางสอน (สอนมากกว่า 1 รายการ)",
              "desc": "หัวข้อ/วันที่/เวลา/สถานที่ เป็น “รายละเอียดตามเอกสารแนบ” (See attachment) "
-                     "และต่อตารางสอนท้าย PDF ทุกฉบับ", "icon": "calendar", "color": "amber",
-             "accept": [".pdf"], "pick": "schedule", "pick_label": "เลือกไฟล์ PDF", "companion": True,
+                     "และต่อตารางสอนท้าย PDF ของหนังสือเชิญ (และหนังสือขออนุมัติ)", "icon": "calendar", "color": "amber",
+             "accept": [".pdf"], "pick": "schedule", "pick_label": "เลือกไฟล์ PDF", "companion": True, "max_files": 1,
              "zone_title": "ลากไฟล์ตารางสอน (PDF) มาวางที่นี่",
              "zone_desc": "ต่อท้ายเฉพาะเมื่อเลือกรูปแบบ PDF · ไฟล์ Word เป็นหนังสืออย่างเดียว",
              "toggle": {"option": ATTACHMENT, "label": "สอนมากกว่า 1 รายการ"}, "gate": ATTACHMENT,
              "gate_note": "สอนหลายครั้ง: ติ๊กแล้วแนบไฟล์ตารางสอน (PDF)"},
             # แท็บทำหลายฉบับ: ไฟล์ทั้งหมดในช่องเดียว หน้าจอแยกเป็นรายการตาม slot และจับคู่เชิญ-ขออนุมัติตาม "pair" จาก inspect()
-            {"id": "multi", "mode": "multi", "title": "หนังสือหลายฉบับ", "desc": "แต่ละรายการเลือกตัวเลือกของตัวเองได้",
+            {"id": "multi", "mode": "multi", "title": "หนังสือหลายฉบับ",
+             "desc": "ไม่เกิน 5 รายการต่อรอบ แต่ละรายการเลือกตัวเลือกของตัวเอง ได้โฟลเดอร์แยกรายการและไฟล์ ZIP",
              "icon": "users", "color": "blue", "accept": EXPORT_EXTS, "pick": "export", "pick_label": "เลือกไฟล์",
              "zone_title": "ลากไฟล์ Export ทุกฉบับมาวางที่นี่",
              "zone_desc": "วางหนังสือเชิญและหนังสือขออนุมัติพร้อมกันได้ ระบบแยกเป็นรายการและจับคู่ให้ · "
                           "ไฟล์ .doc จากระบบ หรือไฟล์ Word ที่จัดแล้ว (.docx → PDF)",
-             "batch": {"main": "invite", "partner": "approve", "main_label": "หนังสือเชิญ",
+             "batch": {"main": "invite", "partner": "approve", "main_label": "หนังสือเชิญ", "max": 5, "folder": "บฑ.31",
                        "partner_label": "หนังสือขออนุมัติ", "partner_option": APPROVE_TOGGLE,
                        "partner_check": "ขออนุมัติผู้บังคับบัญชา", "attach_option": ATTACHMENT,
                        "attach_check": "ใช้เอกสารแนบ (ตารางสอน)", "attach_label": "ตารางสอน", "attach_accept": [".pdf"],
