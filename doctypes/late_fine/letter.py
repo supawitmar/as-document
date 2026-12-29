@@ -136,7 +136,7 @@ def make_request(values: dict) -> Request:
     v["faculty"] = faculty_name(v["faculty"])
     v["to"] = v["to"] or head_of(v["faculty"])
     v["advisor"] = full_title(v["advisor"])
-    v["student"] = full_name(v["student"])                  # น.ส. -> นางสาว ในเนื้อเอกสาร (เจ้าของ 29 ธ.ค. 2569)
+    v["student"] = full_name(v["student"])                  # เนื้อเอกสารเขียน น.ส. แบบคำเต็ม (เจ้าของ 29 ธ.ค. 2569)
     v["prog_subject"] = subject_of(v["prog_subject"], v["student"])
     days = parse_days(v["late_days"])
     v["late_days"] = f"{days:,}" if days else v["late_days"]

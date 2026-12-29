@@ -266,6 +266,35 @@ class Registry(unittest.TestCase):
         self.assertEqual({f["key"] for f in fields if f.get("remember")}, {"proposer", "proposer_title"})
         self.assertTrue(DOCTYPE.prefill_form(Path("x.docx"))["error"])
 
+    def test_form_layout(self):
+        """หน้าจอรุ่น 1.18: ลำดับหมวด · ปุ่มเลือกแบบการ์ด · ช่องวาง Student Profile · การ์ดสรุป — key และกฎตรวจคงเดิม"""
+        sections = form.FORM["sections"]
+        self.assertEqual([s["title"] for s in sections],
+                         ["ประเภทคำขอ", "นักศึกษา", "หนังสือของหลักสูตร", "ค่าปรับ", "บันทึกข้อความ"])
+        keys = [[f["key"] for f in s["fields"]] for s in sections]
+        self.assertEqual(keys, [
+            ["mode"],
+            ["student", "student_id", "program_code", "degree", "major", "program_type", "faculty", "to", "advisor",
+             "pass_date"],
+            ["prog_ref", "prog_date", "prog_subject"],
+            ["submit_date", "late_days", "fine", "pay", "reason"],
+            ["memo_date", "proposer", "proposer_title"]])
+        mode = form.FIELDS["mode"]
+        self.assertEqual((mode["style"], mode["options"]), ("cards", ["ยกเว้น", "ลดหย่อน"]))
+        self.assertEqual(mode["option_desc"], {"ยกเว้น": "ไม่ต้องชำระค่าปรับ", "ลดหย่อน": "ชำระบางส่วน"})
+        self.assertNotIn("width", mode)                                               # เต็มความกว้าง
+        self.assertNotIn("hint", mode)
+        self.assertEqual([s["title"] for s in sections if s.get("prefill")], ["นักศึกษา"])
+        self.assertEqual(sections[1]["summary"],
+                         [["student", "student_id", "program_code"], ["major", "faculty", "pass_date", "advisor"]])
+        self.assertEqual(sections[4]["summary"], [["proposer", "proposer_title", "memo_date"]])
+        for s in sections:                                                            # การ์ดสรุปอ้างเฉพาะช่องในหมวดตัวเอง
+            own = {f["key"] for f in s["fields"]}
+            for row in s.get("summary", []):
+                self.assertTrue(set(row) <= own, (s["title"], row))
+        for k in ("submit_date", "late_days", "fine", "pay"):
+            self.assertEqual(form.FIELDS[k]["width"], "half", k)
+
 
 if __name__ == "__main__":
     unittest.main()
