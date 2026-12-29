@@ -5,10 +5,11 @@
     letter.py   แบบจำลองหนังสือ + กฎข้อความ + ชื่อไฟล์
     layout.py   รูปแบบหน้ากระดาษ (Word HTML) ตามไฟล์ตัวอย่าง
     export.py   ทางเข้า 1: ไฟล์ Export (xx).doc จากระบบ
-    eform.py    ทางเข้า 2: PDF หน้า บฑ.31 (e-Form)
+    eform.py    PDF หน้า บฑ.31 (e-Form) — ไม่ใช้สร้างหนังสือแล้ว (inspect ปฏิเสธ ให้ใช้ไฟล์ Export) · ใช้แยกตารางสอนออกจากหน้า บฑ.31
     wordfile.py ทางเข้า 3: ไฟล์ Word (.docx) ที่จัดรูปแบบแล้วนำไปแก้ — แปลงเป็น PDF ตามต้นฉบับ
     data/       courses.json (ชื่อวิชาภาษาอังกฤษ), signers.json (ผู้ลงนาม), translations.json (เฉพาะเครื่อง)
 """
+import re
 import zipfile
 from pathlib import Path
 
@@ -24,6 +25,10 @@ SIGNER = "signer_th"              # ผู้ลงนามหนังสื�
                                   # ชื่อคีย์คงเดิม เพื่อให้ค่าที่เครื่องจำไว้ไม่หาย
 
 
+# ชื่อไฟล์ผลลัพธ์: "หนังสือเชิญ บฑ.31 TEST 501 <ชื่อ>" / "หนังสือขออนุมัติ GR.31 TEST 501 <ชื่อ>" (letter.output_stem)
+PAIR_STEM = re.compile(r"(?:หนังสือเชิญ|หนังสือขออนุมัติ) (บฑ\.31|GR\.31) ([A-Za-z]+ \d+\w*) (\S.*)")
+
+
 class Bt31(DocType):
     id = "bt31"
     name = "บฑ.31 อาจารย์พิเศษ"
@@ -35,28 +40,17 @@ class Bt31(DocType):
     pickers = {
         "export": {"title": "เลือกไฟล์ Export หรือไฟล์ Word ที่จัดแล้ว",
                    "filters": [("ไฟล์ Export / Word", "*.doc *.htm *.html *.docx"), ("ทุกไฟล์", "*.*")]},
-        "pdf": {"title": "เลือกไฟล์ PDF หน้า บฑ.31", "filters": [("PDF หน้า บฑ.31", "*.pdf"), ("ทุกไฟล์", "*.*")]},
         "schedule": {"title": "เลือกไฟล์ตารางสอน (PDF)", "filters": [("ตารางสอน PDF", "*.pdf"), ("ทุกไฟล์", "*.*")]},
     }
-    drop_hint = "รองรับไฟล์ .doc จากระบบ, ไฟล์ Word (.docx) ที่จัดแล้ว หรือ PDF หน้า บฑ.31"
+    drop_hint = "รองรับไฟล์ .doc จากระบบ, ไฟล์ Word (.docx) ที่จัดแล้ว และตารางสอน (PDF)"
     ui = {
         "modes": [
-            {"id": "export", "label": "ไฟล์ Export จากระบบ (.doc)", "icon": "upload",
+            {"id": "export", "label": "ทำทีละชุด", "icon": "upload",
              "summary": [{"slot": "invite"}, {"slot": "approve", "off": "ไม่ต้องการ"},
                          {"slot": "schedule", "label": "ตารางสอนแนบ", "off": "ไม่ใช้"}]},
-            {"id": "eform", "label": "สร้างจาก PDF ระบบ บฑ.31 (e-Form)", "icon": "form", "color": "teal",
-             "summary": [{"slot": "eform", "label": "PDF บฑ.31"},
-                         {"option": APPROVE_TOGGLE, "label": "หนังสือขออนุมัติ", "icon": "approve", "color": "violet",
-                          "on": "สร้างด้วย", "off": "ไม่สร้าง"},
-                         {"slot": "schedule", "label": "ตารางสอนแนบ", "off": "ไม่ใช้"}]},
+            {"id": "multi", "label": "ทำหลายฉบับ", "icon": "users"},
         ],
         "slots": [
-            {"id": "eform", "mode": "eform", "title": "PDF หน้า บฑ.31 คำร้องขอเชิญอาจารย์พิเศษ",
-             "desc": "ระบบอ่านข้อมูลจากแบบฟอร์ม แล้วสร้างหนังสือเชิญให้ทันที", "icon": "form", "color": "teal",
-             "accept": [".pdf"], "pick": "pdf", "pick_label": "เลือกไฟล์ PDF",
-             "zone_title": "ลากไฟล์ PDF บฑ.31 มาวางที่นี่", "zone_desc": "ได้หนังสือเชิญ และหนังสือขออนุมัติ (ถ้าติ๊ก)",
-             "toggle": {"option": APPROVE_TOGGLE, "label": "สร้างหนังสือขออนุมัติด้วย"},
-             "steps": ["เปิดหน้า บฑ.31 ในระบบ", "กด Ctrl+P แล้วบันทึกเป็น PDF", "ลากไฟล์ PDF มาวางด้านล่าง"]},
             {"id": "invite", "mode": "export", "num": 1, "title": "หนังสือเชิญ",
              "desc": "ไฟล์ Export หนังสือเชิญเป็นอาจารย์พิเศษ — ภาษาไทยหรืออังกฤษ", "icon": "invite", "color": "blue",
              "accept": EXPORT_EXTS, "pick": "export", "pick_label": "เลือกไฟล์",
@@ -73,7 +67,7 @@ class Bt31(DocType):
              "toggle": {"option": APPROVE_TOGGLE, "label": "ต้องการหนังสือขออนุมัติ"}, "gate": APPROVE_TOGGLE,
              "gate_note": "ไม่ติ๊ก = หนังสือเชิญภาษาไทยตัดประโยคแจ้งผู้บังคับบัญชาออก"},
             # ไม่มี mode = แสดงทุกแท็บ · companion = ไม่แปลงเอง แต่ส่งไปพร้อมหนังสือทุกฉบับ (แปลง/ดูตัวอย่าง)
-            {"id": "schedule", "title": "ตารางสอน (สอนมากกว่า 1 รายการ)",
+            {"id": "schedule", "mode": "export", "title": "ตารางสอน (สอนมากกว่า 1 รายการ)",
              "desc": "หัวข้อ/วันที่/เวลา/สถานที่ เป็น “รายละเอียดตามเอกสารแนบ” (See attachment) "
                      "และต่อตารางสอนท้าย PDF ทุกฉบับ", "icon": "calendar", "color": "amber",
              "accept": [".pdf"], "pick": "schedule", "pick_label": "เลือกไฟล์ PDF", "companion": True,
@@ -81,6 +75,17 @@ class Bt31(DocType):
              "zone_desc": "ต่อท้ายเฉพาะเมื่อเลือกรูปแบบ PDF · ไฟล์ Word เป็นหนังสืออย่างเดียว",
              "toggle": {"option": ATTACHMENT, "label": "สอนมากกว่า 1 รายการ"}, "gate": ATTACHMENT,
              "gate_note": "สอนหลายครั้ง: ติ๊กแล้วแนบไฟล์ตารางสอน (PDF)"},
+            # แท็บทำหลายฉบับ: ไฟล์ทั้งหมดในช่องเดียว หน้าจอแยกเป็นรายการตาม slot และจับคู่เชิญ-ขออนุมัติตาม "pair" จาก inspect()
+            {"id": "multi", "mode": "multi", "title": "หนังสือหลายฉบับ", "desc": "แต่ละรายการเลือกตัวเลือกของตัวเองได้",
+             "icon": "users", "color": "blue", "accept": EXPORT_EXTS, "pick": "export", "pick_label": "เลือกไฟล์",
+             "zone_title": "ลากไฟล์ Export ทุกฉบับมาวางที่นี่",
+             "zone_desc": "วางหนังสือเชิญและหนังสือขออนุมัติพร้อมกันได้ ระบบแยกเป็นรายการและจับคู่ให้ · "
+                          "ไฟล์ .doc จากระบบ หรือไฟล์ Word ที่จัดแล้ว (.docx → PDF)",
+             "batch": {"main": "invite", "partner": "approve", "main_label": "หนังสือเชิญ",
+                       "partner_label": "หนังสือขออนุมัติ", "partner_option": APPROVE_TOGGLE,
+                       "partner_check": "ขออนุมัติผู้บังคับบัญชา", "attach_option": ATTACHMENT,
+                       "attach_check": "ใช้เอกสารแนบ (ตารางสอน)", "attach_label": "ตารางสอน", "attach_accept": [".pdf"],
+                       "attach_pick": "schedule"}},
         ],
     }
 
@@ -101,6 +106,20 @@ class Bt31(DocType):
             return kind
         return "" if info.get("ok") else "invite"
 
+    @classmethod
+    def pair_of(cls, info: dict) -> str:
+        """คีย์จับคู่ของไฟล์หนังสือ: Export จากชื่อไฟล์ผลลัพธ์ · .docx ที่จัดแล้วจากชื่อไฟล์ (outputs_preview) · ok=False = """""
+        stems = info.get("outputs_preview") or [""]
+        return cls.pair_key(stems[0]) if info.get("ok") else ""
+
+    @staticmethod
+    def pair_key(stem: str) -> str:
+        """คีย์จับคู่หนังสือเชิญกับหนังสือขออนุมัติ (แท็บทำหลายฉบับ) จากชื่อไฟล์ผลลัพธ์ (letter.output_stem)
+        ตัดคำนำหน้าชนิดหนังสือออก -> แบบฟอร์ม + รหัสวิชา + ชื่ออาจารย์ (ภาษาเดียวกันได้ค่าเท่ากัน)
+        ไม่ครบ (ไม่รู้ชนิด / อ่านรหัสวิชาหรือชื่อไม่ได้) = "" — หน้าจอไม่จับคู่ ไม่เดา"""
+        m = PAIR_STEM.match(re.sub(r"\s+", " ", stem or "").strip())
+        return " ".join(m.groups()) if m else ""
+
     @staticmethod
     def is_pdf(path: Path) -> bool:
         return Path(path).suffix.lower() == ".pdf"
@@ -114,7 +133,7 @@ class Bt31(DocType):
         except Exception as e:
             return {"ok": False, "slot": "schedule", "kind": "ตารางสอน", "reason": f"เปิดไฟล์ PDF ไม่ได้: {e}"}
         return {"ok": True, "slot": "schedule", "kind": "ตารางสอน", "kind_code": "schedule",
-                "subtitle": f"ตารางสอน {pages} หน้า — ต่อท้ายหนังสือทุกฉบับในรอบนี้", "outputs_preview": []}
+                "subtitle": f"ตารางสอน {pages} หน้า", "outputs_preview": []}
 
     @staticmethod
     def word_kind(path: Path) -> str:
@@ -129,36 +148,23 @@ class Bt31(DocType):
     def inspect(self, path: Path) -> dict:
         if self.is_schedule(path):
             return self.schedule_info(path)
-        if self.is_pdf(path):
-            info = eform.inspect(path)
-            out = {**info, "slot": "eform",
-                   "subtitle": " · ".join(x for x in (info.get("to"), info.get("summary")) if x),
-                   "subtitle2": ("ต้องขออนุมัติจาก " + info["approver"] if info.get("approver")
-                                 else "ไม่ต้องขออนุมัติผู้บังคับบัญชา") if info["ok"] else "",
-                   "outputs_preview": [{"name": n, **({"requires": APPROVE_TOGGLE} if n.startswith("หนังสือขออนุมัติ") else {})}
-                                       for n in info.get("outputs_preview", [])]}
-            if info.get("en_fields"):
-                out["fields_title"] = "ข้อมูลภาษาอังกฤษสำหรับหนังสือ — ตรวจ/กรอกช่องที่มี * (โปรแกรมจำไว้ใช้ครั้งต่อไป)"
-                out["fields_status"] = "กรอกข้อมูล EN"
-                out["fields"] = [{"key": f["key"], "label": f["label"], "hint": f["th"], "value": f["value"],
-                                  "check": "english", "placeholder": "กรอกเป็นภาษาอังกฤษ",
-                                  **({"requires": APPROVE_TOGGLE} if f["key"] == "approver" else {})}
-                                 for f in info["en_fields"]]
-            return out
+        if self.is_pdf(path):      # หน้า บฑ.31 (e-Form): ไม่สร้างหนังสือจาก e-Form แล้ว
+            return {"ok": False, "slot": "schedule", "kind": "PDF หน้า บฑ.31", "kind_code": "bt31",
+                    "reason": "เป็น PDF หน้า บฑ.31 — โปรแกรมไม่สร้างหนังสือจาก e-Form แล้ว ใช้ไฟล์ Export จากระบบแทน"}
         if wordfile.is_word_file(path) and self.word_kind(path) == "export":    # ไฟล์ Export ที่ Save As เป็น .docx
             info = export.inspect(wordfile.as_export(path))
-            return {**info, "slot": self.letter_slot(info),
+            return {**info, "slot": self.letter_slot(info), "pair": self.pair_of(info),
                     "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + info["to"]) if info.get("to") else "",
                     "subtitle2": wordfile.EXPORT_NOTE,
                     "outputs_preview": [{"name": n} for n in info.get("outputs_preview", [])]}
         if wordfile.is_word_file(path):
             info = wordfile.inspect(path)
-            return {**info, "slot": self.letter_slot(info),
+            return {**info, "slot": self.letter_slot(info), "pair": self.pair_of(info),
                     "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + info["to"]) if info.get("to") else "",
                     "outputs_preview": [{"name": n, "ext": "pdf"} for n in info.get("outputs_preview", [])]}
         info = export.inspect(path)
         to = info.get("to")
-        return {**info, "slot": self.letter_slot(info),
+        return {**info, "slot": self.letter_slot(info), "pair": self.pair_of(info),
                 "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + to) if to else "",
                 "outputs_preview": [{"name": n} for n in info.get("outputs_preview", [])]}
 
