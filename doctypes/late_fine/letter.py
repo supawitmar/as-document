@@ -146,8 +146,20 @@ def kinds(r: Request) -> tuple:
     return f"บันทึกข้อความขออนุมัติ{r.mode}ค่าปรับ", f"หนังสือแจ้งผล{r.mode}ค่าปรับ"
 
 
+MISS = re.compile(r"^(?:นางสาว|น\.\s*ส\.)\s*")
+
+
+def file_name(student: str) -> str:
+    """ชื่อนักศึกษาในชื่อไฟล์หนังสือแจ้งผล: นางสาว / น.ส. / น.ส. (เว้นวรรค) -> "น.ส. " (เจ้าของกำหนด 29 ธ.ค. 2569)
+    เฉพาะชื่อไฟล์ — เนื้อหนังสือใช้ชื่อตามที่กรอก · นาย / นาง / คำนำหน้าอื่น และชื่อที่ไม่มีคำนำหน้าคงเดิม"""
+    return MISS.sub("น.ส. ", clean(student))
+
+
 def output_stems(r: Request) -> tuple:
-    """(บันทึก, หนังสือแจ้งผล) ทำนองเดียวกับ ext_ebook:
-    "บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M นางสาว…" / "ยกเว้นค่าปรับ 6512345 EGCH-M นางสาว…" """
-    tail = f"{r.student_id} {r.program_code.replace('/', '-')} {r.student}"
-    return safe_stem(f"บันทึกขออนุมัติ{r.mode}ค่าปรับ {tail}"), safe_stem(f"{r.mode}ค่าปรับ {tail}")
+    """(บันทึก, หนังสือแจ้งผล):
+    "บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน" (คงแบบ ext_ebook)
+    "อนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน" (เจ้าของกำหนด 29 ธ.ค. 2569 — ลดหย่อนก็รูปเดียวกัน)"""
+    code = r.program_code.replace("/", "-")
+    memo = safe_stem(f"บันทึกขออนุมัติ{r.mode}ค่าปรับ {r.student_id} {code} {r.student}")
+    letter = safe_stem(f"อนุมัติ{r.mode}ค่าปรับ {r.student_id} {code} {file_name(r.student)}")
+    return memo, letter

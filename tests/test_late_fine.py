@@ -84,9 +84,10 @@ class Check(unittest.TestCase):
         self.assertTrue(r["ok"])
         self.assertEqual([o["name"] for o in r["outputs_preview"]],                   # บันทึกข้อความมาก่อน
                          ["บันทึกขออนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน",
-                          "ลดหย่อนค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน"])
-        self.assertEqual(DOCTYPE.check_form(WAIVE)["outputs_preview"][1]["name"],
-                         "ยกเว้นค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน")
+                          "อนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน"])
+        self.assertEqual([o["name"] for o in DOCTYPE.check_form(WAIVE)["outputs_preview"]],
+                         ["บันทึกขออนุมัติยกเว้นค่าปรับ 6512345 EGCH-M นางสาวสมหญิง รักเรียน",
+                          "อนุมัติยกเว้นค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน"])
         self.assertFalse(DOCTYPE.check_form({})["ok"])
 
 
@@ -170,6 +171,26 @@ class Text(unittest.TestCase):
             self.assertNotIn('"', s)
             self.assertNotIn("/", s)
         self.assertEqual(kinds(r), ("บันทึกข้อความขออนุมัติลดหย่อนค่าปรับ", "หนังสือแจ้งผลลดหย่อนค่าปรับ"))
+
+    def test_letter_stem_prefix(self):
+        """ชื่อไฟล์หนังสือแจ้งผล: นางสาว / น.ส. -> "น.ส. " (เจ้าของกำหนด 29 ธ.ค. 2569) · บันทึกและเนื้อหนังสือคงตามที่กรอก"""
+        cases = {"นางสาวสมหญิง รักเรียน": "น.ส. สมหญิง รักเรียน",
+                 "น.ส.สมหญิง รักเรียน": "น.ส. สมหญิง รักเรียน",
+                 "น.ส. สมหญิง รักเรียน": "น.ส. สมหญิง รักเรียน",
+                 "นายสมชาย ใจดี": "นายสมชาย ใจดี",
+                 "นางสมหญิง รักเรียน": "นางสมหญิง รักเรียน",
+                 "Miss Somying Rakrian": "Miss Somying Rakrian",
+                 "สมหญิง รักเรียน": "สมหญิง รักเรียน"}
+        for mode in (VALUES, WAIVE):
+            for typed, want in cases.items():
+                r = make_request({**mode, "student": typed})
+                memo, letter = output_stems(r)
+                self.assertEqual(letter, f"อนุมัติ{r.mode}ค่าปรับ 6512345 EGCH-M {want}")
+                self.assertEqual(memo, f"บันทึกขออนุมัติ{r.mode}ค่าปรับ 6512345 EGCH-M {r.student}")
+        r = make_request(VALUES)
+        self.assertEqual(output_stems(r)[1], "อนุมัติลดหย่อนค่าปรับ 6512345 EGCH-M น.ส. สมหญิง รักเรียน")
+        self.assertIn("นางสาวสมหญิง รักเรียน", r.student_line)                       # เนื้อหนังสือยังเป็น "นางสาว"
+        self.assertNotIn("น.ส.", " ".join([*r.body_memo(), *r.body_letter()]))
 
 
 class Html(unittest.TestCase):
