@@ -28,6 +28,35 @@ SIGNER = "signer_th"              # ผู้ลงนามหนังสื�
 # ชื่อไฟล์ผลลัพธ์: "หนังสือเชิญ บฑ.31 TEST 501 <ชื่อ>" / "หนังสือขออนุมัติ GR.31 TEST 501 <ชื่อ>" (letter.output_stem)
 PAIR_STEM = re.compile(r"(?:หนังสือเชิญ|หนังสือขออนุมัติ) (บฑ\.31|GR\.31) ([A-Za-z]+ \d+\w*) (\S.*)")
 
+# คำนำหน้าชื่อที่ตัดออกจากชื่อโฟลเดอร์ (ตัดซ้ำจากหน้าชื่อจนไม่เหลือ): ตำแหน่งทางวิชาการ วิชาชีพ ยศ ฐานันดร คำนำหน้าบุคคล
+_TH_RANK = r"(?:ว่าที่\s*)?(?:พล|พัน|ร้อย|นาวา|เรือ|สิบ|จ่า|นาวาอากาศ|เรืออากาศ|พันจ่า)(?:ตำรวจ|อากาศ)?(?:เอก|โท|ตรี|จัตวา)(?:หญิง)?"
+_EN_ABBR = {"dr", "prof", "assoc", "asst", "pol", "lt", "col", "gen", "maj", "capt", "cdr", "sqn", "ldr", "wg", "gp",
+            "flt", "sub", "adm", "sgt", "cpl", "m.l", "m.r", "mr", "mrs", "ms"}
+NAME_PREFIX = re.compile(
+    r"(?:(?:ผู้ช่วย|รอง)?ศาสตราจารย์(?:\s*(?:พิเศษ|เกียรติคุณ|คลินิก))*|อาจารย์(?:\s*(?:พิเศษ|แพทย์))?"
+    r"|นายแพทย์|แพทย์หญิง|ทันตแพทย์(?:หญิง)?|เภสัชกร(?:หญิง)?|นักกายภาพบำบัด|พยาบาล(?:วิชาชีพ)?"
+    r"|หม่อมราชวงศ์|หม่อมหลวง|คุณหญิง|ท่านผู้หญิง|นางสาว|นาย|นาง(?=\s)|" + _TH_RANK +
+    r"|(?:[ก-๙]{1,4}\.)+(?:หญิง)?"                                   # ดร. นพ. พญ. ทพ. ภก. กภ. พว. ผศ. ม.ล. พ.ต.อ.
+    r"|(?:(?:Associate|Assistant|Adjunct|Clinical|Visiting|Special)\s+)*Professor(?:\s+Emeritus)?\b"
+    r"|(?:Emeritus\s+Professor|Lecturer|Instructor|Miss|Khunying)\b"
+    r"|(?:[A-Za-z]{1,5}\.)+)\s*")                                  # Dr. Pol.Lt.Col. M.L. (ตรวจกับ _EN_ABBR)
+
+
+def short_name(name: str) -> str:
+    """ชื่อ-สกุลไม่มีตำแหน่ง/คำนำหน้า · ตัดแล้วเหลือไม่ถึง 2 คำ (ไม่แน่ใจ) = คงข้อความเดิม"""
+    name = re.sub(r"\s+", " ", name or "").strip()
+    rest = name
+    while True:
+        m = NAME_PREFIX.match(rest)
+        if not m or not m.group(0).strip():
+            break
+        tok = m.group(0).strip()
+        if re.fullmatch(r"(?:[A-Za-z]{1,5}\.)+", tok) and \
+                not all(x.lower() in _EN_ABBR for x in re.findall(r"[A-Za-z]+(?:\.[A-Za-z](?=\.))?", tok)):
+            break                                                       # อักษรย่อที่ไม่รู้จัก (อาจเป็นชื่อย่อ) — หยุด
+        rest = rest[m.end():]
+    return rest if len(rest.split()) >= 2 else name
+
 
 class Bt31(DocType):
     id = "bt31"
@@ -111,10 +140,22 @@ class Bt31(DocType):
         return "" if info.get("ok") else "invite"
 
     @classmethod
+    def pair_fields(cls, info: dict) -> dict:
+        pair = cls.pair_of(info)
+        return {"pair": pair, "folder": cls.folder_of(pair)}
+
+    @classmethod
     def pair_of(cls, info: dict) -> str:
         """คีย์จับคู่ของไฟล์หนังสือ: Export จากชื่อไฟล์ผลลัพธ์ · .docx ที่จัดแล้วจากชื่อไฟล์ (outputs_preview) · ok=False = """""
         stems = info.get("outputs_preview") or [""]
         return cls.pair_key(stems[0]) if info.get("ok") else ""
+
+    @classmethod
+    def folder_of(cls, pair: str) -> str:
+        """ชื่อโฟลเดอร์สั้นของรายการ (แท็บทำหลายฉบับ): "<รหัส เลข> <ชื่อ-สกุล>" จาก pair · pair ว่าง = "" (hub ใช้ชื่อไฟล์)
+        กันชื่อใน ZIP ยาวเกินที่ Explorer อ่านได้"""
+        m = re.fullmatch(r"(?:บฑ\.31|GR\.31) ([A-Za-z]+ \d+\w*) (\S.*)", pair or "")
+        return f"{m.group(1)} {short_name(m.group(2))}" if m else ""
 
     @staticmethod
     def pair_key(stem: str) -> str:
@@ -157,18 +198,18 @@ class Bt31(DocType):
                     "reason": "เป็น PDF หน้า บฑ.31 — โปรแกรมไม่สร้างหนังสือจาก e-Form แล้ว ใช้ไฟล์ Export จากระบบแทน"}
         if wordfile.is_word_file(path) and self.word_kind(path) == "export":    # ไฟล์ Export ที่ Save As เป็น .docx
             info = export.inspect(wordfile.as_export(path))
-            return {**info, "slot": self.letter_slot(info), "pair": self.pair_of(info),
+            return {**info, "slot": self.letter_slot(info), **self.pair_fields(info),
                     "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + info["to"]) if info.get("to") else "",
                     "subtitle2": wordfile.EXPORT_NOTE,
                     "outputs_preview": [{"name": n} for n in info.get("outputs_preview", [])]}
         if wordfile.is_word_file(path):
             info = wordfile.inspect(path)
-            return {**info, "slot": self.letter_slot(info), "pair": self.pair_of(info),
+            return {**info, "slot": self.letter_slot(info), **self.pair_fields(info),
                     "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + info["to"]) if info.get("to") else "",
                     "outputs_preview": [{"name": n, "ext": "pdf"} for n in info.get("outputs_preview", [])]}
         info = export.inspect(path)
         to = info.get("to")
-        return {**info, "slot": self.letter_slot(info), "pair": self.pair_of(info),
+        return {**info, "slot": self.letter_slot(info), **self.pair_fields(info),
                 "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + to) if to else "",
                 "outputs_preview": [{"name": n} for n in info.get("outputs_preview", [])]}
 

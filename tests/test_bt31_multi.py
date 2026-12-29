@@ -11,7 +11,7 @@ ROOT = Path(__file__).resolve().parent
 sys.path.insert(0, str(ROOT.parent))
 sys.path.insert(0, str(ROOT))
 
-from doctypes.bt31 import APPROVE_TOGGLE, ATTACHMENT, DOCTYPE, Bt31, eform  # noqa: E402
+from doctypes.bt31 import APPROVE_TOGGLE, ATTACHMENT, DOCTYPE, Bt31, eform, short_name  # noqa: E402
 from test_bt31_thai_en import TH_EXPORT, en_export  # noqa: E402
 from test_bt31_wordfile import docx, letter  # noqa: E402
 
@@ -103,6 +103,63 @@ class Pair(unittest.TestCase):
 
     def test_refused_file_no_key(self):
         self.assertEqual(Bt31.pair_of({"ok": False, "outputs_preview": [f"หนังสือเชิญ บฑ.31 TEST 501 {NAME}"]}), "")
+
+
+class Folder(unittest.TestCase):
+    """"folder" = "<รหัส เลข> <ชื่อ-สกุล>" ไม่มีตำแหน่ง/คำนำหน้า (ชื่อใน ZIP สั้นพอให้ Explorer เปิดได้)"""
+    setUp, tearDown, info = Pair.setUp, Pair.tearDown, Pair.info     # ไม่สืบทอด Pair เพื่อไม่ให้เทสต์ของ Pair รันซ้ำ
+
+    def test_inspect_has_folder(self):
+        inv, app = self.info(TH_EXPORT, "a.doc"), self.info(TH_APPROVE, "b.doc")
+        self.assertEqual(inv["folder"], "TEST 501 สมปอง ทดสอบ")  # allow-name
+        self.assertEqual(inv["folder"], app["folder"])
+        en = self.info(en_export("Associate Professor Dr. Sample Person", "Room 101"), "c.doc")
+        self.assertEqual(en["folder"], "TEST 501 Sample Person")
+        generic = self.info(TH_EXPORT.replace("ขอเรียนเชิญเป็นอาจารย์ผู้สอน", "แจ้งรายวิชาสมมติ"), "d.doc")
+        self.assertEqual((generic["pair"], generic["folder"]), ("", ""))
+
+    def test_docx_folder(self):
+        good = docx(self.tmp / f"หนังสือขออนุมัติ บฑ.31 TEST 501 {NAME}.docx", letter("ขออนุมัติอาจารย์พิเศษ"))
+        other = docx(self.tmp / "หนังสือแก้แล้ว.docx", letter("ขออนุมัติอาจารย์พิเศษ"))
+        self.assertEqual(DOCTYPE.inspect(good)["folder"], "TEST 501 สมปอง ทดสอบ")  # allow-name
+        self.assertEqual(DOCTYPE.inspect(other)["folder"], "")
+
+    def test_folder_of(self):
+        self.assertEqual(Bt31.folder_of("บฑ.31 TEST 501 ผู้ช่วยศาสตราจารย์ ดร. สมชาย ใจดี"), "TEST 501 สมชาย ใจดี")
+        self.assertEqual(Bt31.folder_of("GR.31 TEST 522 Associate Professor Dr. Somchai Jaidee"), "TEST 522 Somchai Jaidee")
+        self.assertEqual(Bt31.folder_of(""), "")
+
+    def test_short_name_titles(self):
+        cases = {
+            "ศาสตราจารย์ สมชาย ใจดี": "สมชาย ใจดี",
+            "รองศาสตราจารย์ ดร.กภ.สมชาย ใจดี": "สมชาย ใจดี",
+            "ศาสตราจารย์เกียรติคุณ นายแพทย์ สมชาย ใจดี": "สมชาย ใจดี",
+            "ผู้ช่วยศาสตราจารย์พิเศษ แพทย์หญิง สมหญิง ใจดี": "สมหญิง ใจดี",
+            "รองศาสตราจารย์คลินิก ทันตแพทย์หญิง สมหญิง ใจดี": "สมหญิง ใจดี",
+            "ผศ.ดร.สมชาย ใจดี": "สมชาย ใจดี",
+            "อาจารย์ นพ. สมชาย ใจดี": "สมชาย ใจดี",
+            "อาจารย์ นางสาวสมหญิง ใจดี": "สมหญิง ใจดี",
+            "ภก. สมชาย ใจดี": "สมชาย ใจดี",
+            "พ.ต.อ.หญิง สมหญิง ใจดี": "สมหญิง ใจดี",
+            "พันตำรวจเอก ดร. สมชาย ใจดี": "สมชาย ใจดี",
+            "ว่าที่ร้อยตรี สมชาย ใจดี": "สมชาย ใจดี",
+            "ม.ล. สมชาย ใจดี": "สมชาย ใจดี",
+            "Professor Emeritus Dr. Somchai Jaidee": "Somchai Jaidee",
+            "Lecturer Dr. Jane Middle Smith": "Jane Middle Smith",
+            "Assoc. Prof. Dr. Somchai Jaidee": "Somchai Jaidee",
+            "Pol.Lt.Col. Dr. Somchai Jaidee": "Somchai Jaidee",
+            "Associate Professor M.L. Somchai Jaidee": "Somchai Jaidee",
+            "Miss Jane Smith": "Jane Smith",
+            "Dr. J. Smith Jones": "J. Smith Jones",         # อักษรย่อชื่อที่ไม่ใช่ตำแหน่ง ไม่ตัด
+            "สมชาย ใจดี": "สมชาย ใจดี",
+            "Missy Smith": "Missy Smith",
+        }
+        for name, want in cases.items():
+            self.assertEqual(short_name(name), want, name)
+
+    def test_unsure_keeps_original(self):
+        for name in ("ดร. สมชาย", "Dr. Smith", "รองศาสตราจารย์ ดร.", ""):    # ตัดแล้วเหลือไม่ถึง 2 คำ
+            self.assertEqual(short_name(name), name, name)
 
 
 class PdfFiles(unittest.TestCase):
