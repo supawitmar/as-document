@@ -1243,7 +1243,7 @@ function renderFormState() {
     const outs = r.outputs || [], n = outs.reduce((k, o) => k + !!o.docx + !!o.pdf, 0);
     html = `<div class="fresult top"><div class="rh">${icon("check", 19)}<b>เสร็จแล้ว ได้ ${n} ไฟล์</b><button class="btn btn-outline" data-reveal="${esc(r.docx)}">${icon("folder", 17)}เปิดโฟลเดอร์</button></div>${notesHtml(r.notes)}<div class="actions">`
       + outs.map((o) => ["pdf", "docx"].filter((e) => o[e]).map((e) =>
-        `<button class="chip-btn" data-open="${esc(o[e])}" title="${esc(o.kind)}">${icon(e === "pdf" ? "pdf" : "word", 15)}${esc(outs.length > 3 ? o.label : o.kind)}${o.docx && o.pdf ? (e === "pdf" ? " (PDF)" : " (Word)") : ""}</button>`).join("")).join("") + `</div></div>`;
+        `<button class="chip-btn" data-open="${esc(o[e])}" title="${esc(o.kind)}">${icon(e === "pdf" ? "pdf" : "word", 15)}${esc(o.label && (outs.length > 3 || outs.filter((x) => x.kind === o.kind).length > 1) ? o.label : o.kind)}${o.docx && o.pdf ? (e === "pdf" ? " (PDF)" : " (Word)") : ""}</button>`).join("")).join("") + `</div></div>`;
   } else if (r) {
     html = `<div class="note err">${esc(r.error || "สร้างเอกสารไม่สำเร็จ")}</div>`;
   }
