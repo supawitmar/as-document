@@ -93,6 +93,15 @@ class Bt31(DocType):
         return m
 
     @staticmethod
+    def letter_slot(info: dict) -> str:
+        """ช่องของไฟล์หนังสือตามชนิดที่อ่านได้ · ไม่รู้ชนิด (generic) = "" (หน้าจอให้ไฟล์อยู่ช่องที่ผู้ใช้วาง ไม่ย้ายให้)
+        ไฟล์ที่ ok=False คงช่องหนังสือเชิญเหมือนเดิม (หน้าจอไม่ย้ายไฟล์ที่ถูกปฏิเสธอยู่แล้ว)"""
+        kind = info.get("kind_code")
+        if kind in ("approve", "invite"):
+            return kind
+        return "" if info.get("ok") else "invite"
+
+    @staticmethod
     def is_pdf(path: Path) -> bool:
         return Path(path).suffix.lower() == ".pdf"
 
@@ -138,18 +147,18 @@ class Bt31(DocType):
             return out
         if wordfile.is_word_file(path) and self.word_kind(path) == "export":    # ไฟล์ Export ที่ Save As เป็น .docx
             info = export.inspect(wordfile.as_export(path))
-            return {**info, "slot": "approve" if info.get("kind_code") == "approve" else "invite",
+            return {**info, "slot": self.letter_slot(info),
                     "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + info["to"]) if info.get("to") else "",
                     "subtitle2": wordfile.EXPORT_NOTE,
                     "outputs_preview": [{"name": n} for n in info.get("outputs_preview", [])]}
         if wordfile.is_word_file(path):
             info = wordfile.inspect(path)
-            return {**info, "slot": "approve" if info.get("kind_code") == "approve" else "invite",
+            return {**info, "slot": self.letter_slot(info),
                     "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + info["to"]) if info.get("to") else "",
                     "outputs_preview": [{"name": n, "ext": "pdf"} for n in info.get("outputs_preview", [])]}
         info = export.inspect(path)
         to = info.get("to")
-        return {**info, "slot": "approve" if info.get("kind_code") == "approve" else "invite",
+        return {**info, "slot": self.letter_slot(info),
                 "subtitle": (("Dear " if info.get("lang") == "en" else "เรียน ") + to) if to else "",
                 "outputs_preview": [{"name": n} for n in info.get("outputs_preview", [])]}
 

@@ -13,6 +13,8 @@ sys.path.insert(0, str(ROOT.parent))
 
 from core.doctype import Job  # noqa: E402
 from doctypes.bt31 import DOCTYPE, wordfile  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from test_bt31_thai_en import TH_EXPORT, en_export  # noqa: E402
 
 W = "http://schemas.openxmlformats.org/wordprocessingml/2006/main"
 FONT = '<w:rPr><w:rFonts w:ascii="TH Sarabun New" w:hAnsi="TH Sarabun New" w:cs="TH Sarabun New"/></w:rPr>'
@@ -124,6 +126,78 @@ class AdjunctWithThesisWord(unittest.TestCase):
         self.assertEqual(len(seen), 1)
         self.assertTrue(out["a"]["ok"])
         self.assertEqual(out["a"]["outputs"][0]["pdf"], Path("fake.pdf"))
+
+
+def letter(subject: str) -> list:
+    return [para("ที่ อว 78.0/ทดสอบ", font=True), para(f"เรื่อง {subject}", font=True),
+            para("เรียน อาจารย์สมมติ ทดสอบ", font=True),  # allow-name
+            para("ด้วยหลักสูตรขอแจ้งรายละเอียดรายวิชาสมมติ", font=True), para("ขอแสดงความนับถือ", font=True)]
+
+
+class UnknownKindSlot(unittest.TestCase):
+    """ไม่รู้ชนิดหนังสือ -> slot "" (ok คงเดิม) หน้าจอให้ไฟล์อยู่ช่องที่ผู้ใช้วาง · ป้ายไม่เขียนว่าหนังสือเชิญ · ผลแปลง/ชื่อไฟล์เหมือนเดิม"""
+    def setUp(self):
+        self._tmp = tempfile.TemporaryDirectory()
+        self.tmp = Path(self._tmp.name)
+
+    def tearDown(self):
+        self._tmp.cleanup()
+
+    def test_word_kinds(self):
+        cases = {"ขออนุมัติและขอเชิญอาจารย์พิเศษ": ("approve", "approve"),   # ลำดับเดิม: อนุมัติก่อน
+                 "ขอเชิญเป็นอาจารย์พิเศษ": ("invite", "invite"),
+                 "แจ้งรายวิชาสมมติ": ("generic", "")}
+        for i, (subject, (code, slot)) in enumerate(cases.items()):
+            with self.subTest(subject=subject):
+                f = docx(self.tmp / f"{i}.docx", letter(subject))
+                info = DOCTYPE.inspect(f)
+                self.assertTrue(info["ok"])
+                self.assertEqual((info["kind_code"], info["slot"]), (code, slot))
+        self.assertEqual(info["kind"], "หนังสือ (ไฟล์ Word)")
+        self.assertNotIn("หนังสือเชิญ", info["kind"])
+
+    def test_word_english_invite(self):
+        f = docx(self.tmp / "en.docx", [para("Subject: Invitation to give a lecture", font=True),
+                                        para("Dear Dr. Sample Person", font=True), para("Sincerely yours", font=True)])
+        self.assertEqual(DOCTYPE.inspect(f)["slot"], "invite")
+
+    def test_word_unknown_still_converted_same_name(self):
+        f = docx(self.tmp / "หนังสือ ทดสอบ.docx", letter("แจ้งรายวิชาสมมติ"))
+        seen = []
+
+        def fake_render(entries, **kw):
+            seen.extend(entries)
+            return [dict(src=e["src"], kind=e["kind"], docx=None, pdf=self.tmp / f"{e['stem']}.pdf", doc=None,
+                         notes=e["notes"], error="") for e in entries]
+        with mock.patch.object(wordfile.render, "render", fake_render):
+            out = DOCTYPE.convert([Job(id="a", path=f, outdir=self.tmp)], {}, pdf=True, extra={}, log=lambda m: None)
+        self.assertEqual(seen[0]["stem"], "หนังสือ ทดสอบ")
+        self.assertTrue(out["a"]["ok"])
+        self.assertEqual(out["a"]["outputs"][0]["pdf"].name, "หนังสือ ทดสอบ.pdf")
+
+    def export_slot(self, src):
+        f = self.tmp / "Export (1).doc"
+        f.write_text(src, encoding="utf-8")
+        return DOCTYPE.inspect(f)
+
+    def test_export_generic(self):
+        th = self.export_slot(TH_EXPORT.replace("ขอเรียนเชิญเป็นอาจารย์ผู้สอน", "แจ้งรายวิชาสมมติ"))
+        en = self.export_slot(en_export("Dr. Sample Person", "Room 101").replace("would like to invite you to give",
+                                                                                 "would like to inform you of a"))
+        for info in (th, en):
+            self.assertTrue(info["ok"])
+            self.assertEqual((info["kind_code"], info["slot"]), ("generic", ""))
+
+    def test_export_known_kinds(self):
+        self.assertEqual(self.export_slot(TH_EXPORT)["slot"], "invite")
+        self.assertEqual(self.export_slot(TH_EXPORT.replace("ขอเรียนเชิญเป็นอาจารย์ผู้สอน", "ขออนุมัติอาจารย์พิเศษ"))["slot"],
+                         "approve")
+        self.assertEqual(self.export_slot(en_export("Dr. Sample Person", "Room 101"))["slot"], "invite")
+
+    def test_refused_file_slot_unchanged(self):
+        info = DOCTYPE.inspect(docx(self.tmp / "x.docx", bgks39("invite", True)))
+        self.assertFalse(info["ok"])
+        self.assertEqual(info["slot"], "invite")
 
 
 if __name__ == "__main__":

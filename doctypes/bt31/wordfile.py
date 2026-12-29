@@ -130,9 +130,11 @@ def inspect(path: Path) -> dict:
     text = " ".join(lines)
     lang = detect_lang(text) or "th"
     head = " ".join(lines[:12])              # หัวหนังสือ (เรื่อง / Subject)
-    kind = "approve" if re.search(r"อนุมัติ|(?i:approv)", head) else "invite"
+    # ไม่รู้ชนิด (หัวหนังสือไม่มีทั้งคำว่าอนุมัติและเชิญ) = "generic" -> หน้าจอให้ไฟล์อยู่ช่องที่ผู้ใช้วาง
+    kind = ("approve" if re.search(r"อนุมัติ|(?i:approv)", head) else "invite" if re.search(r"เชิญ|(?i:invit)", head)
+            else "generic")
     to = next((re.sub(r"^(?:เรียน|Dear)\s*", "", t) for t in lines if re.match(r"(?:เรียน|Dear)\b", t)), "")
-    return {"ok": True, "kind": {"approve": "หนังสือขออนุมัติ", "invite": "หนังสือเชิญ"}[kind] + " (ไฟล์ Word)",
+    return {"ok": True, "kind": {"approve": "หนังสือขออนุมัติ", "invite": "หนังสือเชิญ"}.get(kind, "หนังสือ") + " (ไฟล์ Word)",
             "kind_code": kind, "lang": lang, "lang_label": lang_label(lang), "lang_source": "ตามข้อความในไฟล์ Word",
             "to": to, "subtitle2": "ไฟล์ Word ที่จัดรูปแบบแล้ว — แปลงเป็น PDF ตามต้นฉบับ (ไม่จัดรูปแบบซ้ำ)",
             "outputs_preview": [Path(path).stem], "reason": ""}
