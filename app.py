@@ -33,6 +33,8 @@ from core.store import read_json, write_json
 from core.text import safe_stem
 
 WEB = BASE / "web"
+GUIDES = BASE / "guides"           # คู่มือเล่มเต็ม (เล่มของแต่ละประเภทเอกสารอยู่ใน doctypes/<id>/guide.pdf)
+BOOKS = {"user": "คู่มือการใช้งาน", "admin": "คู่มือติดตั้งและดูแล"}
 DOWNLOADS = Path.home() / "Downloads"
 SETTINGS_FILE = BASE / "settings.json"
 HISTORY_FILE = BASE / "converted.json"
@@ -601,6 +603,11 @@ def missing_libs() -> list:
     return [pip for mod, pip in REQUIRED_LIBS.items() if importlib.util.find_spec(mod) is None]
 
 
+def books() -> list:
+    """คู่มือเล่มเต็มของโปรแกรม (guides/) ที่มีไฟล์อยู่จริง"""
+    return [{"id": k, "label": label} for k, label in BOOKS.items() if (GUIDES / f"{k}.pdf").is_file()]
+
+
 def init_payload() -> dict:
     s = load_settings()
     initial = [register(p, "path", d) for p, d in collect(FILES, s["doctype"])]
@@ -609,7 +616,7 @@ def init_payload() -> dict:
     return {"settings": s, "doctypes": [d.manifest() for d in registry.all_doctypes()],
             "load_errors": {k: v.strip().splitlines()[-1] for k, v in registry.errors.items()},
             "missing_libs": missing_libs(), "version": update.read_version()["version"], "python": sys.executable.replace("pythonw.exe", "python.exe"),
-            "items": initial, "downloads": str(DOWNLOADS),
+            "items": initial, "downloads": str(DOWNLOADS), "books": books(),
             "downloads_new": {d.id: len(new_in_downloads(d.id)) for d in registry.all_doctypes() if d.downloads}}
 
 
@@ -716,6 +723,13 @@ class Handler(BaseHTTPRequestHandler):
                 return self._json({"error": "not found"}, 404)
             return self._send(200, f.read_bytes(), "application/pdf",
                               {"Content-Disposition": f"inline; filename*=UTF-8''{quote(safe_stem(f'คู่มือการทำ {dt.name}'))}.pdf"})
+        if url.path.startswith("/book/"):              # /book/<รหัสเล่ม>/<ชื่อ>.pdf
+            book = next((b for b in books() if b["id"] == url.path.split("/")[2]), None)
+            if not book:
+                return self._json({"error": "not found"}, 404)
+            name = quote(safe_stem(f"{book['label']} ระบบปรับเอกสาร"))
+            return self._send(200, (GUIDES / f"{book['id']}.pdf").read_bytes(), "application/pdf",
+                              {"Content-Disposition": f"inline; filename*=UTF-8''{name}.pdf"})
         if url.path == "/api/downloads_count":
             return self._json({"count": len(new_in_downloads(q.get("doctype", [""])[0]))})
         return self._json({"error": "not found"}, 404)

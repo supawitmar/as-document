@@ -541,6 +541,7 @@ main { display: flex; flex-direction: column; gap: 20px; }
       <button class="btn btn-soft" id="dlBtn" hidden>
         <span data-icon="download"></span><span id="dlLabel"></span> <span class="badge-count" id="dlCount" hidden>0</span>
       </button>
+      <button class="btn btn-soft" id="bookBtn" hidden title="เปิดคู่มือเล่มเต็ม — บันทึกหรือพิมพ์ได้จากแถบเครื่องมือของคู่มือ"><span data-icon="book"></span>คู่มือการใช้งาน</button>
       <button class="icon-btn" id="themeBtn" title="สลับโหมดสว่าง/มืด" aria-label="สลับโหมดสว่าง/มืด"><span data-icon="moon"></span></button>
     </div>
   </header>
@@ -2022,7 +2023,7 @@ let pvBack = "";
 function showPreviewBox() {
   const el = document.activeElement;
   if ($("pv").hidden) pvBack = el?.dataset?.preview ? `[data-preview="${el.dataset.preview}"]`
-    : el?.dataset?.fview ? `[data-fview="${CSS.escape(el.dataset.fview)}"]` : el?.id === "guideBtn" ? "#guideBtn" : "[data-fpreview]";
+    : el?.dataset?.fview ? `[data-fview="${CSS.escape(el.dataset.fview)}"]` : ["guideBtn", "bookBtn"].includes(el?.id) ? "#" + el.id : "[data-fpreview]";
   $("pvTitle").innerHTML = icon("eye", 18) + "ดูตัวอย่างเอกสาร";
   $("pvPrev").hidden = $("pvNext").hidden = true;      // ใช้เฉพาะตอนดูไฟล์ที่วางไว้ (viewFile)
   $("pv").hidden = false;
@@ -2065,18 +2066,22 @@ async function openPreview(id) {
     if (seq === pvSeq) pvMessage(`${icon("alert", 28)}<div>สร้างตัวอย่างไม่สำเร็จ: ${esc(e.message)}</div>`, true);
   }
 }
-$("guideBtn").onclick = () => {      // คู่มือของประเภทเอกสารที่เปิดอยู่ (doctypes/<id>/guide.pdf)
-  const name = `คู่มือการทำ ${dt().name}`;
+function openGuide(title, pages) {      // มากกว่า 1 เล่ม = มีแท็บให้เลือกเล่ม
   pvSeq++;
   showPreviewBox();
-  $("pvTitle").innerHTML = icon("book", 18) + esc(name);
+  $("pvTitle").innerHTML = icon("book", 18) + esc(title);
   $("pvSub").textContent = "";
   $("pvHint").textContent = "บันทึกหรือพิมพ์คู่มือได้จากปุ่มบนแถบเครื่องมือของคู่มือ";
   $("pvNotes").innerHTML = "";
-  $("pvTabs").hidden = true;
-  pvShow({ url: `/guide/${encodeURIComponent(dt().id)}/guide.pdf` });
+  $("pvTabs").innerHTML = pages.map((p) => `<button data-url="${esc(p.url)}">${icon("book", 15)}${esc(p.label)}</button>`).join("");
+  $("pvTabs").hidden = pages.length < 2;
+  $("pvTabs").parentElement.classList.remove("many");
+  pvShow(pages[0]);
   $("pvClose").focus();
-};
+}
+// คู่มือของประเภทเอกสารที่เปิดอยู่ (doctypes/<id>/guide.pdf) · คู่มือเล่มเต็มของโปรแกรม (guides/<id>.pdf)
+$("guideBtn").onclick = () => openGuide(`คู่มือการทำ ${dt().name}`, [{ url: `/guide/${encodeURIComponent(dt().id)}/guide.pdf` }]);
+$("bookBtn").onclick = () => openGuide("คู่มือระบบปรับเอกสาร", state.books.map((b) => ({ url: `/book/${b.id}/guide.pdf`, label: b.label })));
 // ดูไฟล์ที่วางไว้ในฟอร์ม (ช่องไฟล์ "key" หรือแถวของตาราง "key|แถว") — ตารางเลื่อนไปแถวถัดไปได้โดยไม่ต้องปิด
 let pvRows = [], pvAt = 0;
 function viewFile(ref) {
@@ -2274,6 +2279,8 @@ $("updateBtn").onclick = async () => {
     state.settings = init.settings;
     state.doctypes = init.doctypes;
     state.downloadsNew = init.downloads_new || {};
+    state.books = init.books || [];
+    $("bookBtn").hidden = !state.books.length;
     if (init.version) { $("appVer").textContent = "v. " + init.version; $("appVer").hidden = false; }
     const errs = Object.entries(init.load_errors || {});
     const libs = init.missing_libs || [];

@@ -1,5 +1,5 @@
 # -*- coding: utf-8 -*-
-"""เมนู "คู่มือการทำ …": ไฟล์ guide.pdf ของแต่ละประเภทเอกสาร"""
+"""เมนู "คู่มือการทำ …" (guide.pdf ของแต่ละประเภทเอกสาร) และปุ่ม "คู่มือการใช้งาน" (guides/)"""
 import http.client
 import sys
 import threading
@@ -41,6 +41,24 @@ class GuideTest(unittest.TestCase):
                     self.assertGreaterEqual(doc.page_count, 4)
                     text = "".join(doc[0].get_text().split())
                 self.assertIn("คู่มือการทำ", text)
+
+    def test_full_books(self):
+        self.assertEqual([b["id"] for b in app.books()], ["user", "admin"])
+        self.assertEqual(app.init_payload()["books"], app.books())
+        for b in app.books():
+            with self.subTest(b["id"]):
+                status, data = self.get(f"/book/{b['id']}/guide.pdf")
+                self.assertEqual(status, 200)
+                with pymupdf.open(stream=data, filetype="pdf") as doc:
+                    self.assertIn(b["label"], "".join(doc[0].get_text().split()).replace("\u2060", ""))
+        self.assertEqual(self.get("/book/nope/guide.pdf")[0], 404)
+        self.assertEqual(self.get("/book/../user.pdf")[0], 404)
+        self.assertEqual(self.get("/book/user/guide.pdf", token=False)[0], 403)
+
+    def test_missing_book_has_no_button(self):
+        with mock.patch.object(app, "GUIDES", Path("ไม่มีโฟลเดอร์นี้")):
+            self.assertEqual(app.books(), [])
+            self.assertEqual(self.get("/book/user/guide.pdf")[0], 404)
 
     def test_no_file_means_no_menu(self):
         d = registry.get("bt31")
